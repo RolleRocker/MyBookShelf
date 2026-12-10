@@ -99,20 +99,68 @@ class RateLimiterTest {
         assertEquals(RateLimiter.clientKey("::1"), RateLimiter.clientKey("0:0:0:0:0:0:0:1"));
     }
 
-    @Test
-    void fullTableFailsOpenSoAttackersCannotLockEveryoneOut() {
-        RateLimiter small = new RateLimiter(1, 60_000, Set.of("/auth/login"), nanos::get);
-        for (int i = 0; i < RateLimiter.MAX_TRACKED_CLIENTS; i++) {
-            small.check("10." + (i >> 16) + "." + ((i >> 8) & 255) + "." + (i & 255), post("/auth/login"));
-        }
-        // Table is full of attacker addresses: a new client (the owner) must still get in.
-        assertNull(small.check("192.168.0.1", post("/auth/login")));
-        assertNull(small.check("192.168.0.1", post("/auth/login")), "untracked while the table is full");
-        // Clients already tracked are still limited.
-        assertEquals(429, small.check("10.0.0.0", post("/auth/login")).getStatusCode());
+    // --- Memory bound: tiers instead of fail-open or fail-closed ---
 
-        advanceMs(60_000); // expired windows are evicted; tracking resumes
-        assertNull(small.check("192.168.0.1", post("/auth/login")));
-        assertEquals(429, small.check("192.168.0.1", post("/auth/login")).getStatusCode());
+    /** Tiny tables so the tiers are reachable in a unit test. Limit 1 per window. */
+    private final RateLimiter tiered = new RateLimiter(1, 60_000, Set.of("/auth/login"), nanos::get, 4);
+
+    private void fillFineTier() {
+        for (int i = 1; i <= 4; i++) assertNull(tiered.check("10.0.0." + i, post("/auth/login")));
+    }
+
+    @Test
+    void whenFineTierIsFullNewClientsAreStillLimitedNotWaved() {
+        fillFineTier();
+        assertNull(tiered.check("192.168.1.10", post("/auth/login")));
+        assertEquals(429, tiered.check("192.168.1.10", post("/auth/login")).getStatusCode(),
+            "a client beyond the table must not get unlimited attempts");
+    }
+
+    @Test
+    void whenFineTierIsFullUnrelatedNetworksAreNotLockedOut() {
+        fillFineTier();
+        assertNull(tiered.check("192.168.1.10", post("/auth/login")));
+        tiered.check("192.168.1.10", post("/auth/login")); // attacker's /24 is now limited
+        assertNull(tiered.check("172.16.5.5", post("/auth/login")), "the owner on another /24 still gets in");
+    }
+
+    @Test
+    void coarseTierGroupsByNetwork() {
+        fillFineTier();
+        assertNull(tiered.check("192.168.1.10", post("/auth/login")));
+        assertEquals(429, tiered.check("192.168.1.99", post("/auth/login")).getStatusCode(), "same /24");
+        assertNull(tiered.check("2001:db8:1:2::1", post("/auth/login")));
+        assertEquals(429, tiered.check("2001:db8:1:ffff::1", post("/auth/login")).getStatusCode(), "same IPv6 /48");
+    }
+
+    @Test
+    void whenBothTiersAreFullClientsShareOneLimitedBucket() {
+        fillFineTier();
+        for (int i = 1; i <= 4; i++) tiered.check("192.168." + i + ".1", post("/auth/login"));
+        assertNull(tiered.check("203.0.113.1", post("/auth/login")), "first overflow attempt allowed");
+        assertEquals(429, tiered.check("198.51.100.1", post("/auth/login")).getStatusCode(),
+            "overflow is shared and still limited");
+    }
+
+    @Test
+    void trackedClientsKeepTheirOwnWindowWhenTablesAreFull() {
+        fillFineTier();
+        assertEquals(429, tiered.check("10.0.0.1", post("/auth/login")).getStatusCode());
+    }
+
+    @Test
+    void expiredWindowsFreeRoomInTheFineTier() {
+        fillFineTier();
+        advanceMs(60_000);
+        assertNull(tiered.check("192.168.1.10", post("/auth/login")));
+        // Tracked per address again, so a neighbour in the same /24 is independent.
+        assertNull(tiered.check("192.168.1.11", post("/auth/login")));
+    }
+
+    @Test
+    void coarseKeys() {
+        assertEquals("10.1.2.0/24", RateLimiter.clientKey("10.1.2.3", true));
+        assertEquals(RateLimiter.clientKey("2001:db8:1:2::1", true), RateLimiter.clientKey("2001:db8:1:ffff::9", true));
+        assertNotEquals(RateLimiter.clientKey("2001:db8:1::1", true), RateLimiter.clientKey("2001:db8:2::1", true));
     }
 }

@@ -182,7 +182,7 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 
 ## Testing
 
-Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 421 tests total:
+Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 427 tests total:
 
 - **`BookApiTest`** (141) — CRUD, filtering, search, sorting, ratings, dates, reviews, validation, covers, pagination, stats, CSV, header limits, field length limits, formula injection, HTTP parsing edge cases
 - **`BookMetadataTest`** (43) — `deriveGenre()`, Google Books parsing, `mergeMetadata()`
@@ -193,7 +193,7 @@ Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new
 - **`GoogleAuthApiTest`** (11) — Google OAuth with test RSA keys
 - **`AuthMiddlewareTest`** (16) — public route config, deny-by-default GET, static asset matching, MCP API key scoped to `/mcp`, public cover images
 - **`LoginSecurityTest`** (8) — Google-only password login → 401, constant-cost login (no username enumeration), auth rate limit over HTTP
-- **`RateLimiterTest`** (11) — fixed window per IP (IPv6 by /64), Retry-After, reset, trailing-slash paths, client cap fails open
+- **`RateLimiterTest`** (17) — fixed window per IP (IPv6 by /64), Retry-After, reset, trailing-slash paths, bounded memory via coarse /24 or /48 tier + shared overflow bucket (never unlimited, no global lockout)
 - **`HttpServerLimitsTest`** (7) — slowloris: idle connections don't starve workers, per-IP cap (incl. under concurrent churn), total read deadline (raw sockets)
 - **`FrontendAuthTest`** (4) — static scan: every `app.js` `fetch()` to a protected API path passes headers
 - **`RegistrationTest`** (10) — closed registration, first-user bootstrap, Google sign-up gating
