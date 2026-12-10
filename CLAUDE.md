@@ -120,6 +120,7 @@ com.bookshelf
 | `POST`   | `/auth/register`      | Register user (returns JWT); 403 if closed | 201 |
 | `POST`   | `/auth/login`         | Login (returns JWT)                      | 200 |
 | `POST`   | `/auth/google`        | Google OAuth login                       | 200/201 |
+| `POST`   | `/auth/logout`        | Clear the session cookie                 | 204 |
 | `GET`    | `/auth/config`        | Returns `{googleClientId, registrationOpen, authRequired}` | 200 |
 
 ### `GET /books` Query Parameters
@@ -138,7 +139,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-fi
 
 ### Error Responses
 
-All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed), `404` (not found), `405` (bad method), `408` (request read deadline), `409` (duplicate), `429` (auth rate limit, with `Retry-After`), `503` (too many connections).
+All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed, cross-origin write), `404` (not found), `405` (bad method), `408` (request read deadline), `409` (duplicate), `429` (auth rate limit, with `Retry-After`), `503` (too many connections).
 
 ## Key Design Decisions
 
@@ -151,8 +152,8 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 - **Duplicate ISBNs allowed** — `findByIsbn` returns the oldest
 - **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
-- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Deny by default: public routes are only `GET /health`, `GET /auth/config`, static assets (`/` or a path whose last segment has a file extension, outside the API prefixes — `AuthMiddleware.isStaticAssetPath`), `GET /books/{uuid}/cover` (`<img>` can't send a token), `POST /auth/{register,login,google}`. A new GET route is protected unless added to `createAuthMiddleware`. Login always runs PBKDF2 (dummy salt for unknown users and Google-only accounts) so timing doesn't reveal usernames, and Google-only accounts get 401, not 500. `POST /auth/{login,register,google}` is rate-limited to 10/min per client IP (`App.createAuthRateLimiter`, TCP peer address — `X-Forwarded-For` is ignored). Frontend: every API `fetch` must pass `headers: tokenHeaders()` (GET) or `authHeaders()` — enforced by `FrontendAuthTest`. Everything else (incl. `POST /mcp`) needs a JWT; `POST /mcp` also accepts `MCP_API_KEY` (exact path only). Route config lives in `App.createAuthMiddleware` — tests use it too. Tokens expire after 24h. Password: 8-128 chars
-- **Google OAuth** — GIS credential flow. Backend verifies RS256 ID tokens using Google JWKS public keys (cached, volatile immutable Map for atomic refresh). Google-only users have null password/salt
+- **Authentication** — hand-built JWT (HMAC-SHA256) with required `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Deny by default: public routes are only `GET /health`, `GET /auth/config`, static assets (`/` or a path whose last segment has a file extension, outside the API prefixes — `AuthMiddleware.isStaticAssetPath`), `GET /books/{uuid}/cover` (`<img>` can't send a token), `POST /auth/{register,login,google}`. A new GET route is protected unless added to `createAuthMiddleware`. Login always runs PBKDF2 (dummy salt for unknown users and Google-only accounts) so timing doesn't reveal usernames, and Google-only accounts get 401, not 500. `POST /auth/{login,register,google}` is rate-limited to 10/min per client IP (`App.createAuthRateLimiter`, TCP peer address — `X-Forwarded-For` is ignored). **Browser sessions use an HttpOnly cookie** (`SessionCookie`: `bookshelf_session`, `SameSite=Strict`, `Path=/`, 24 h, `Secure` when `X-Forwarded-Proto: https`) set by login/register/google and cleared by `POST /auth/logout`; the frontend never sees the token (localStorage only holds `username` as a UI hint) — enforced by `FrontendAuthTest`. The token is still returned in the JSON body for API clients, which send `Authorization: Bearer` (takes precedence over the cookie). CSRF: `AuthMiddleware.isCrossSiteWrite` rejects (403) any non-GET whose `Origin` doesn't match `Host`/`X-Forwarded-Host`, and cookie-authenticated non-GETs without a same-host `Origin` or `Referer`. Everything else (incl. `POST /mcp`) needs a JWT; `POST /mcp` also accepts `MCP_API_KEY` (exact path only). Route config lives in `App.createAuthMiddleware` — tests use it too. Tokens expire after 24h. Password: 8-128 chars
+- **Google OAuth** — GIS credential flow. Backend verifies RS256 ID tokens using Google JWKS public keys (cached, volatile immutable Map for atomic refresh). Google-only users have null password/salt. The email is only trusted (stored, used for the username) when `email_verified` is true. Sign-up retries on a username collision and logs in if a concurrent request already created the same Google account (unique `google_id` index)
 - **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
 - **HTTP hardening** — security headers (X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy). CSP (`ResponseWriter.CONTENT_SECURITY_POLICY`) forbids inline scripts and inline `on*=` handlers — put JS in `static/*.js` and use `addEventListener`; `ContentSecurityPolicyTest` scans static files for violations. Request parser rejects Transfer-Encoding (prevents smuggling), conflicting Content-Length, unsupported HTTP versions, URIs > 8KB. CRLF sanitization on status text and headers. Slowloris: 64 worker threads, max 16 concurrent connections per client IP (extra get 503), and a 30 s deadline for reading the *whole* request (`DeadlineInputStream`; 408), not just per read. SSRF allowlist for image downloads (covers.openlibrary.org, books.google.com, *.us.archive.org)
 - **Logging** — SLF4J 2.0.17 + Logback 1.5.32. `RequestLogger`: INFO (2xx/3xx), WARN (4xx), ERROR (5xx). All controllers use SLF4J
@@ -182,7 +183,7 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 
 ## Testing
 
-Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 427 tests total:
+Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 465 tests total:
 
 - **`BookApiTest`** (141) — CRUD, filtering, search, sorting, ratings, dates, reviews, validation, covers, pagination, stats, CSV, header limits, field length limits, formula injection, HTTP parsing edge cases
 - **`BookMetadataTest`** (43) — `deriveGenre()`, Google Books parsing, `mergeMetadata()`
@@ -190,12 +191,16 @@ Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new
 - **`McpTest`** (26) — JSON-RPC protocol + all 5 tools + auth required
 - **`GoalApiTest`** (17) — goal CRUD, progress, validation, year boundary tests
 - **`AuthApiTest`** (20) — register, login, token validation, protected endpoints, input boundary tests
-- **`GoogleAuthApiTest`** (11) — Google OAuth with test RSA keys
+- **`GoogleAuthApiTest`** (14) — Google OAuth with test RSA keys, `email_verified` handling
 - **`AuthMiddlewareTest`** (16) — public route config, deny-by-default GET, static asset matching, MCP API key scoped to `/mcp`, public cover images
 - **`LoginSecurityTest`** (8) — Google-only password login → 401, constant-cost login (no username enumeration), auth rate limit over HTTP
 - **`RateLimiterTest`** (17) — fixed window per IP (IPv6 by /64), Retry-After, reset, trailing-slash paths, bounded memory via coarse /24 or /48 tier + shared overflow bucket (never unlimited, no global lockout)
 - **`HttpServerLimitsTest`** (7) — slowloris: idle connections don't starve workers, per-IP cap (incl. under concurrent churn), total read deadline (raw sockets)
-- **`FrontendAuthTest`** (4) — static scan: every `app.js` `fetch()` to a protected API path passes headers
+- **`FrontendAuthTest`** (7) — static scan: frontend never stores/sends the token, logout calls the server, 401 → login
+- **`CookieSessionTest`** (10) — HttpOnly session cookie over HTTP: login/logout, cookie auth, cross-site writes refused, bearer still works
+- **`framework/http/SessionCookieTest`** (4) / **`CsrfProtectionTest`** (7) — cookie attributes and parsing; Origin/Referer rules incl. reverse proxies
+- **`GoogleSignupRaceTest`** (5) — username/Google-ID collisions between check and save (deterministic interleaving + real concurrency)
+- **`JwtClaimsTest`** (6) — correctly signed tokens without `iss`/`aud` are rejected
 - **`RegistrationTest`** (10) — closed registration, first-user bootstrap, Google sign-up gating
 - **`ContentSecurityPolicyTest`** (12) — CSP vs. static files: no inline scripts/handlers, WASM + GIS allowed
 - **`DevModeTest`** (16) — AUTH_DISABLED: no-token access, loopback-only bind, `authRequired` flag, DNS rebinding/CSRF rejected (raw sockets)

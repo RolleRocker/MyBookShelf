@@ -137,6 +137,12 @@ public class GoogleAuthApiTest {
 
     /** Build a Google-format ID token signed with our test RSA key. */
     private String buildGoogleIdToken(String sub, String email, String name, long expSeconds) throws Exception {
+        return buildGoogleIdToken(sub, email, name, expSeconds, new com.google.gson.JsonPrimitive(true));
+    }
+
+    /** @param emailVerified the email_verified claim, or null to omit it */
+    private String buildGoogleIdToken(String sub, String email, String name, long expSeconds,
+                                      com.google.gson.JsonPrimitive emailVerified) throws Exception {
         JsonObject header = new JsonObject();
         header.addProperty("alg", "RS256");
         header.addProperty("typ", "JWT");
@@ -147,6 +153,7 @@ public class GoogleAuthApiTest {
         payload.addProperty("aud", TEST_CLIENT_ID);
         payload.addProperty("sub", sub);
         if (email != null) payload.addProperty("email", email);
+        if (email != null && emailVerified != null) payload.add("email_verified", emailVerified);
         if (name != null) payload.addProperty("name", name);
         payload.addProperty("iat", System.currentTimeMillis() / 1000);
         payload.addProperty("exp", expSeconds);
@@ -290,6 +297,41 @@ public class GoogleAuthApiTest {
         String username2 = JsonParser.parseString(resp2.body()).getAsJsonObject()
             .getAsJsonObject("user").get("username").getAsString();
         assertEquals("dave2", username2);
+    }
+
+    // --- email_verified ---
+
+    private JsonObject googleLoginUser(String token) throws Exception {
+        HttpResponse<String> resp = post("/auth/google", "{\"credential\":\"" + token + "\"}");
+        assertEquals(201, resp.statusCode(), resp.body());
+        return JsonParser.parseString(resp.body()).getAsJsonObject().getAsJsonObject("user");
+    }
+
+    @Test
+    void t12_unverifiedEmailIsNotTrusted() throws Exception {
+        String token = buildGoogleIdToken("google-unverified", "ceo@bigcorp.example", "Erin Example",
+            System.currentTimeMillis() / 1000 + 3600, new com.google.gson.JsonPrimitive(false));
+        JsonObject user = googleLoginUser(token);
+
+        assertEquals("erin.example", user.get("username").getAsString(), "username must come from the name, not the email");
+        assertNull(userRepository.findByGoogleId("google-unverified").orElseThrow().getEmail(), "email must not be stored");
+    }
+
+    @Test
+    void t13_missingEmailVerifiedClaimMeansUnverified() throws Exception {
+        String token = buildGoogleIdToken("google-noclaim", "frank@example.com", "Frank Nine",
+            System.currentTimeMillis() / 1000 + 3600, null);
+        googleLoginUser(token);
+        assertNull(userRepository.findByGoogleId("google-noclaim").orElseThrow().getEmail());
+    }
+
+    @Test
+    void t14_verifiedEmailIsUsedEvenAsString() throws Exception {
+        String token = buildGoogleIdToken("google-strverified", "grace@example.com", "Grace",
+            System.currentTimeMillis() / 1000 + 3600, new com.google.gson.JsonPrimitive("true"));
+        JsonObject user = googleLoginUser(token);
+        assertEquals("grace", user.get("username").getAsString());
+        assertEquals("grace@example.com", userRepository.findByGoogleId("google-strverified").orElseThrow().getEmail());
     }
 
     @Test

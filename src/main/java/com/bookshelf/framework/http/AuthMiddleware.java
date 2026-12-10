@@ -63,14 +63,17 @@ public class AuthMiddleware {
         });
     }
 
+    /** Bearer token (API clients) or, failing that, the session cookie (browsers). */
     public Optional<UUID> authenticate(HttpRequest request) {
         String authHeader = request.getHeaders().get("authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return Optional.empty();
+        String token;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            token = authHeader.substring(7);
+        } else {
+            token = SessionCookie.read(request);
         }
-        String token = authHeader.substring(7);
-        UUID userId = tokenService.validateToken(token);
-        return Optional.ofNullable(userId);
+        if (token == null) return Optional.empty();
+        return Optional.ofNullable(tokenService.validateToken(token));
     }
 
     /**
@@ -78,6 +81,9 @@ public class AuthMiddleware {
      * Returns an error HttpResponse if auth fails.
      */
     public HttpResponse enforceAuth(HttpRequest request) {
+        if (isCrossSiteWrite(request)) {
+            return HttpResponse.forbidden("cross-origin request blocked");
+        }
         if (isPublicRoute(request.getMethod(), request.getPath())) {
             return null;
         }
@@ -90,6 +96,59 @@ public class AuthMiddleware {
         }
         request.setUserId(userId.get());
         return null;
+    }
+
+    /**
+     * CSRF defence in depth for cookie sessions (on top of {@code SameSite=Strict}). For any
+     * method other than GET/HEAD:
+     * <ul>
+     *   <li>an {@code Origin} header, if sent, must name this server's host — this also stops
+     *       cross-site login/logout forms;</li>
+     *   <li>a request that relies on the session cookie (no bearer token) must prove it is
+     *       same-origin via {@code Origin} or, for older browsers, {@code Referer}.</li>
+     * </ul>
+     * Non-browser clients (curl, MCP) send neither header and authenticate with a bearer
+     * token, so they are unaffected. The host may be matched against {@code X-Forwarded-Host}
+     * for reverse proxies that rewrite {@code Host}; a cross-site page can't set that header
+     * without a CORS preflight, which this server never approves.
+     */
+    static boolean isCrossSiteWrite(HttpRequest request) {
+        String method = request.getMethod();
+        if ("GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)) return false;
+        String origin = request.getHeaders().get("origin");
+        if (origin != null) return !matchesOwnHost(origin, request);
+        String authHeader = request.getHeaders().get("authorization");
+        boolean usesCookie = (authHeader == null || !authHeader.startsWith("Bearer "))
+            && SessionCookie.read(request) != null;
+        if (!usesCookie) return false;
+        String referer = request.getHeaders().get("referer");
+        return referer == null || !matchesOwnHost(referer, request);
+    }
+
+    /** True if the URL's host[:port] equals the request's Host (or X-Forwarded-Host). */
+    private static boolean matchesOwnHost(String url, HttpRequest request) {
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd < 0) return false; // includes Origin: null
+        String scheme = url.substring(0, schemeEnd).toLowerCase();
+        if (!scheme.equals("http") && !scheme.equals("https")) return false;
+        String rest = url.substring(schemeEnd + 3);
+        int slash = rest.indexOf('/');
+        String authority = (slash < 0 ? rest : rest.substring(0, slash)).toLowerCase();
+        if (authority.isEmpty() || authority.contains("@")) return false;
+        for (String header : new String[] {"host", "x-forwarded-host"}) {
+            String host = request.getHeaders().get(header);
+            if (host == null) continue;
+            String h = host.trim().toLowerCase();
+            if (h.equals(authority) || withoutDefaultPort(h, scheme).equals(withoutDefaultPort(authority, scheme))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String withoutDefaultPort(String authority, String scheme) {
+        String suffix = scheme.equals("https") ? ":443" : ":80";
+        return authority.endsWith(suffix) ? authority.substring(0, authority.length() - suffix.length()) : authority;
     }
 
     private boolean hasValidApiKey(HttpRequest request) {

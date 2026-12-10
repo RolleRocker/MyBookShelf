@@ -9,96 +9,102 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Static check of static/app.js: every fetch() to a protected API path must pass headers,
- * otherwise the request goes out without the Bearer token and the server answers 401.
- * (Regression test: apiGet() used to call fetch(path) with no headers.)
+ * Static check of the frontend's session handling. The token lives in an HttpOnly cookie,
+ * so page scripts must never store it, read it, or send it themselves — and must not stop
+ * the browser from sending the cookie.
  */
 public class FrontendAuthTest {
 
-    private static final Path APP_JS = Path.of("static", "app.js");
-    /** Path prefixes that AuthMiddleware protects (see App.createAuthMiddleware). */
-    private static final Pattern PROTECTED_API = Pattern.compile("[\"'`/](books|shelves|goals|mcp)\\b");
+    private static final Path STATIC_DIR = Path.of("static");
+    private static final Path APP_JS = STATIC_DIR.resolve("app.js");
 
-    /** Returns the argument text of every fetch( ... ) call, matching parentheses. */
-    static List<String> fetchCalls(String js) {
-        List<String> calls = new ArrayList<>();
-        int i = 0;
-        while ((i = js.indexOf("fetch(", i)) >= 0) {
-            if (i > 0 && (Character.isLetterOrDigit(js.charAt(i - 1)) || js.charAt(i - 1) == '_')) {
-                i += 6;
-                continue; // e.g. prefetch(
-            }
-            int start = i + 6;
-            int depth = 1;
-            int j = start;
-            while (j < js.length() && depth > 0) {
-                char c = js.charAt(j);
-                if (c == '(') depth++;
-                else if (c == ')') depth--;
-                j++;
-            }
-            calls.add(js.substring(start, j - 1));
-            i = j;
+    private static final Pattern STORES_TOKEN =
+        Pattern.compile("(localStorage|sessionStorage)\\.setItem\\(\\s*['\"`]token['\"`]");
+    private static final Pattern READS_RESPONSE_TOKEN = Pattern.compile("\\.data\\.token\\b|\\bdata\\[['\"]token['\"]\\]");
+    private static final Pattern SENDS_AUTH_HEADER = Pattern.compile("Authorization|['\"`]Bearer ");
+    private static final Pattern DROPS_COOKIES = Pattern.compile("credentials\\s*:\\s*['\"`]omit['\"`]");
+    private static final Pattern WRITES_COOKIE = Pattern.compile("document\\.cookie");
+
+    /** Our own scripts (vendored minified libraries are skipped). */
+    private static List<Path> ownScripts() throws IOException {
+        try (Stream<Path> s = Files.walk(STATIC_DIR)) {
+            return s.filter(p -> p.toString().endsWith(".js"))
+                .filter(p -> !p.startsWith(STATIC_DIR.resolve("lib")))
+                .toList();
         }
-        return calls;
     }
 
-    private static boolean isProtectedApiCall(String args) {
-        String firstArg = args.split(",", 2)[0];
-        // apiGet/apiPost/... pass a variable `path`; treat API + <variable> as protected too
-        return PROTECTED_API.matcher(firstArg).find() || firstArg.contains("API + path") || firstArg.trim().equals("url");
-    }
-
-    @Test
-    void everyProtectedFetchSendsHeaders() throws IOException {
-        String js = Files.readString(APP_JS, StandardCharsets.UTF_8);
-        List<String> calls = fetchCalls(js);
-        assertTrue(calls.size() >= 10, "precondition: expected to find app.js fetch calls, found " + calls.size());
-
-        List<String> offenders = new ArrayList<>();
-        for (String args : calls) {
-            if (isProtectedApiCall(args) && !args.contains("headers")) {
-                offenders.add("fetch(" + args.replaceAll("\\s+", " ") + ")");
+    private static List<String> offenders(Pattern pattern) throws IOException {
+        List<String> found = new ArrayList<>();
+        for (Path p : ownScripts()) {
+            String[] lines = Files.readString(p, StandardCharsets.UTF_8).split("\n");
+            for (int i = 0; i < lines.length; i++) {
+                if (pattern.matcher(lines[i]).find()) found.add(p + ":" + (i + 1) + ": " + lines[i].trim());
             }
         }
-        assertTrue(offenders.isEmpty(), "fetch() without Authorization headers: " + offenders);
+        return found;
+    }
+
+    private static String functionBody(String js, String signature) {
+        int start = js.indexOf(signature);
+        assertTrue(start >= 0, signature + " missing");
+        return js.substring(start, js.indexOf("\n}", start));
     }
 
     @Test
-    void apiGetSendsTheToken() throws IOException {
-        String js = Files.readString(APP_JS, StandardCharsets.UTF_8);
-        int start = js.indexOf("async function apiGet(");
-        assertTrue(start >= 0);
-        String body = js.substring(start, js.indexOf("\n}", start));
-        assertTrue(body.contains("headers: tokenHeaders()"), body);
-        assertTrue(body.contains("handleAuthExpired()"), "401 should send the user to login: " + body);
+    void precondition_scriptsFound() throws IOException {
+        List<Path> scripts = ownScripts();
+        assertTrue(scripts.contains(APP_JS) && scripts.contains(STATIC_DIR.resolve("login.js")), scripts.toString());
     }
 
     @Test
-    void tokenHelpersReadTheStoredToken() throws IOException {
+    void tokenIsNeverStoredInWebStorage() throws IOException {
+        assertEquals(List.of(), offenders(STORES_TOKEN), "XSS could read a token stored in web storage");
+        assertEquals(List.of(), offenders(READS_RESPONSE_TOKEN), "the page must not handle the token at all");
+    }
+
+    @Test
+    void browserCodeNeverSendsTheTokenItself() throws IOException {
+        assertEquals(List.of(), offenders(SENDS_AUTH_HEADER), "the HttpOnly cookie authenticates the browser");
+        assertEquals(List.of(), offenders(WRITES_COOKIE), "the session cookie is set and cleared by the server only");
+    }
+
+    @Test
+    void noFetchDropsTheSessionCookie() throws IOException {
+        assertEquals(List.of(), offenders(DROPS_COOKIES));
+    }
+
+    @Test
+    void apiHelpersSendUserToLoginOn401() throws IOException {
         String js = Files.readString(APP_JS, StandardCharsets.UTF_8);
-        for (String fn : List.of("function tokenHeaders()", "function authHeaders()")) {
-            int start = js.indexOf(fn);
-            assertTrue(start >= 0, fn + " missing");
-            String body = js.substring(start, js.indexOf("\n}", start));
-            assertTrue(body.contains("getToken()") && body.contains("\"Bearer \""), body);
+        for (String fn : List.of("async function apiGet(", "async function apiPost(", "async function apiPut(",
+                "async function apiDelete(")) {
+            assertTrue(functionBody(js, fn).contains("handleAuthExpired()"), fn);
         }
     }
 
     @Test
-    void scannerDetectsMissingHeaders() {
-        // Self-check so the scan above can't pass vacuously.
-        List<String> calls = fetchCalls(
-            "a = await fetch(API + path);\n"
-            + "b = await fetch(`${API}/goals/${y}`, { headers: tokenHeaders() });\n"
-            + "c = await fetch(\"/auth/config\").then((r) => r.json());\n"
-            + "prefetch(x);");
-        assertEquals(List.of("API + path", "`${API}/goals/${y}`, { headers: tokenHeaders() }", "\"/auth/config\""), calls);
-        assertTrue(isProtectedApiCall(calls.get(0)) && !calls.get(0).contains("headers"));
-        assertTrue(isProtectedApiCall(calls.get(1)) && calls.get(1).contains("headers"));
-        assertFalse(isProtectedApiCall(calls.get(2)), "/auth/config is public");
+    void logoutAsksTheServerToClearTheCookie() throws IOException {
+        String js = Files.readString(APP_JS, StandardCharsets.UTF_8);
+        int logout = js.indexOf("logoutBtn.addEventListener");
+        assertTrue(logout >= 0);
+        String handler = js.substring(logout, js.indexOf("});", logout));
+        assertTrue(handler.contains("\"/auth/logout\"") && handler.contains("method: \"POST\""), handler);
+    }
+
+    @Test
+    void detectorsActuallyDetect() {
+        // Self-check so the scans above can't pass vacuously.
+        assertTrue(STORES_TOKEN.matcher("localStorage.setItem('token', result.data.token);").find());
+        assertTrue(STORES_TOKEN.matcher("sessionStorage.setItem(\"token\", t)").find());
+        assertFalse(STORES_TOKEN.matcher("localStorage.setItem('username', u)").find());
+        assertTrue(READS_RESPONSE_TOKEN.matcher("var t = result.data.token;").find());
+        assertTrue(SENDS_AUTH_HEADER.matcher("h[\"Authorization\"] = \"Bearer \" + token;").find());
+        assertTrue(DROPS_COOKIES.matcher("fetch(u, { credentials: \"omit\" })").find());
+        assertTrue(WRITES_COOKIE.matcher("document.cookie = 'x=1'").find());
     }
 }

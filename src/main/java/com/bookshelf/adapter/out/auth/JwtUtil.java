@@ -78,9 +78,9 @@ public class JwtUtil implements TokenService {
             long exp = payload.has("exp") ? payload.get("exp").getAsLong() : 0;
             if (System.currentTimeMillis() / 1000 > exp) return null;
 
-            // Validate issuer/audience if present (soft migration for existing tokens)
-            if (payload.has("iss") && !"mybookshelf".equals(payload.get("iss").getAsString())) return null;
-            if (payload.has("aud") && !"mybookshelf".equals(payload.get("aud").getAsString())) return null;
+            // Issuer and audience are required (every token we issue carries both)
+            if (!payload.has("iss") || !"mybookshelf".equals(payload.get("iss").getAsString())) return null;
+            if (!payload.has("aud") || !"mybookshelf".equals(payload.get("aud").getAsString())) return null;
 
             String sub = payload.has("sub") && !payload.get("sub").isJsonNull()
                 ? payload.get("sub").getAsString() : null;

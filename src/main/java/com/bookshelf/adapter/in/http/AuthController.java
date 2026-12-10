@@ -8,6 +8,7 @@ import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
+import com.bookshelf.framework.http.SessionCookie;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
@@ -15,6 +16,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 public class AuthController {
+
+    private static final int GOOGLE_SIGNUP_ATTEMPTS = 5;
+    /** Matches the JWT lifetime (24 h). */
+    private static final long SESSION_MAX_AGE_SECONDS = 24 * 60 * 60;
 
     private final UserRepository userRepository;
     private final TokenService tokenService;
@@ -118,7 +123,7 @@ public class AuthController {
         }
 
         String token = tokenService.createToken(user.getId(), user.getUsername());
-        return HttpResponse.created(buildAuthResponse(token, user));
+        return authSuccess(HttpResponse.created(buildAuthResponse(token, user)), token, request);
     }
 
     public HttpResponse handleLogin(HttpRequest request) {
@@ -145,7 +150,7 @@ public class AuthController {
         }
 
         String token = tokenService.createToken(user.getId(), user.getUsername());
-        return HttpResponse.ok(buildAuthResponse(token, user));
+        return authSuccess(HttpResponse.ok(buildAuthResponse(token, user)), token, request);
     }
 
     public HttpResponse handleGoogleLogin(HttpRequest request) {
@@ -172,29 +177,38 @@ public class AuthController {
         if (existingUser.isPresent()) {
             User user = existingUser.get();
             String token = tokenService.createToken(user.getId(), user.getUsername());
-            return HttpResponse.ok(buildAuthResponse(token, user));
+            return authSuccess(HttpResponse.ok(buildAuthResponse(token, user)), token, request);
         }
 
         // Create new user
         if (!isRegistrationOpen()) {
             return HttpResponse.forbidden(REGISTRATION_CLOSED_MESSAGE);
         }
-        String username = deriveUsername(googleUser.getEmail(), googleUser.getName());
-        User user = new User();
-        user.setId(UUID.randomUUID());
-        user.setUsername(username);
-        user.setGoogleId(googleUser.getSub());
-        user.setEmail(googleUser.getEmail());
-        user.setCreatedAt(Instant.now());
-
-        try {
-            userRepository.save(user);
-        } catch (DuplicateUserException e) {
-            return HttpResponse.conflict("username already exists");
+        // deriveUsername checks then saves, so a concurrent sign-up can take the name (or, for a
+        // double-submitted first login, the Google ID) in between. Retry with a fresh name, and
+        // if the Google account now exists, just log in to it.
+        for (int attempt = 0; attempt < GOOGLE_SIGNUP_ATTEMPTS; attempt++) {
+            User user = new User();
+            user.setId(UUID.randomUUID());
+            user.setUsername(deriveUsername(googleUser.getEmail(), googleUser.getName()));
+            user.setGoogleId(googleUser.getSub());
+            user.setEmail(googleUser.getEmail());
+            user.setCreatedAt(Instant.now());
+            try {
+                userRepository.save(user);
+            } catch (DuplicateUserException e) {
+                var created = userRepository.findByGoogleId(googleUser.getSub());
+                if (created.isPresent()) {
+                    User existing = created.get();
+                    String token = tokenService.createToken(existing.getId(), existing.getUsername());
+                    return authSuccess(HttpResponse.ok(buildAuthResponse(token, existing)), token, request);
+                }
+                continue;
+            }
+            String token = tokenService.createToken(user.getId(), user.getUsername());
+            return authSuccess(HttpResponse.created(buildAuthResponse(token, user)), token, request);
         }
-
-        String token = tokenService.createToken(user.getId(), user.getUsername());
-        return HttpResponse.created(buildAuthResponse(token, user));
+        return HttpResponse.conflict("username already exists");
     }
 
     public HttpResponse handleGetAuthConfig(HttpRequest request) {
@@ -231,6 +245,22 @@ public class AuthController {
             suffix++;
         }
         return candidate;
+    }
+
+    /** Clears the session cookie. Public, so it works even after the token has expired. */
+    public HttpResponse handleLogout(HttpRequest request) {
+        HttpResponse resp = HttpResponse.noContent();
+        resp.getHeaders().put("Set-Cookie", SessionCookie.clear(request));
+        return resp;
+    }
+
+    /**
+     * Browsers get the token as an HttpOnly cookie (unreadable by page scripts); it also stays
+     * in the JSON body for API clients such as curl or MCP, which send it as a bearer token.
+     */
+    private HttpResponse authSuccess(HttpResponse response, String token, HttpRequest request) {
+        response.getHeaders().put("Set-Cookie", SessionCookie.set(token, SESSION_MAX_AGE_SECONDS, request));
+        return response;
     }
 
     private String buildAuthResponse(String token, User user) {

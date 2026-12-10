@@ -1,5 +1,6 @@
 package com.bookshelf.adapter.out.persistence;
 
+import com.bookshelf.domain.exception.DuplicateUserException;
 import com.bookshelf.domain.model.User;
 import com.bookshelf.domain.port.out.UserRepository;
 
@@ -32,7 +33,12 @@ public class InMemoryUserRepository implements UserRepository {
     }
 
     @Override
-    public User save(User user) {
+    public synchronized User save(User user) {
+        // Same uniqueness rules as the database (username, google_id)
+        if (findByUsername(user.getUsername()).isPresent()
+                || (user.getGoogleId() != null && findByGoogleId(user.getGoogleId()).isPresent())) {
+            throw new DuplicateUserException("Username already exists: " + user.getUsername());
+        }
         store.put(user.getId(), user);
         return user;
     }

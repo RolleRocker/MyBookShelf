@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **427 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **465 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -87,7 +87,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 427 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 465 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -123,6 +123,7 @@ All 427 unit tests use an in-memory repository — no database or Docker require
 | `POST` | `/auth/register` | Register a new user (returns JWT). `403` when registration is closed | `201` |
 | `POST` | `/auth/login` | Login with credentials (returns JWT) | `200` |
 | `POST` | `/auth/google` | Login with Google ID token | `200`/`201` |
+| `POST` | `/auth/logout` | Clear the browser session cookie | `204` |
 | `GET` | `/auth/config` | Returns `{googleClientId, registrationOpen, authRequired}` for frontend | `200` |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
@@ -257,14 +258,19 @@ src/test/java/com/bookshelf/
 ├── McpTest.java                # 26 tests — MCP JSON-RPC protocol, tool implementations, auth
 ├── GoalApiTest.java            # 17 tests — reading goal CRUD, progress, validation, year boundaries
 ├── AuthApiTest.java            # 20 tests — register, login, JWT auth, protected endpoints, input boundaries
-├── GoogleAuthApiTest.java      # 11 tests — Google OAuth with test RSA key pair
+├── GoogleAuthApiTest.java      # 14 tests — Google OAuth with test RSA key pair, email_verified
+├── GoogleSignupRaceTest.java   #  5 tests — concurrent Google sign-up collisions
+├── CookieSessionTest.java      # 10 tests — HttpOnly session cookie, logout, cross-site writes refused
+├── JwtClaimsTest.java          #  6 tests — iss/aud required
 ├── AuthMiddlewareTest.java     # 16 tests — deny-by-default routes, static assets, MCP API key scoping, public cover images
 ├── LoginSecurityTest.java      #  8 tests — Google-only login 401, no username timing leak, auth rate limit
-├── FrontendAuthTest.java       #  4 tests — every app.js fetch() to the API sends the token
+├── FrontendAuthTest.java       #  7 tests — frontend never stores or sends the token itself
 ├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
 ├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
 ├── DevModeTest.java            # 16 tests — AUTH_DISABLED: no login, loopback-only binding, DNS rebinding/CSRF guard
 ├── framework/http/LocalOnlyGuardTest.java # 4 tests — Host/Origin checks for dev mode
+├── framework/http/SessionCookieTest.java  # 4 tests — cookie attributes and parsing
+├── framework/http/CsrfProtectionTest.java # 7 tests — Origin/Referer checks for cookie sessions
 ├── framework/http/RateLimiterTest.java    # 17 tests — per-IP fixed window (IPv6 /64), Retry-After, path variants
 ├── framework/http/HttpServerLimitsTest.java # 7 tests — slowloris: worker starvation, per-IP cap, read deadline
 ├── JwtUtilTest.java            #  8 tests — JWT roundtrip, tampered tokens, alg:none bypass

@@ -3,10 +3,12 @@
 // ========================================
 
 const API = "";
-function getToken() { return localStorage.getItem('token'); }
-function isAuthenticated() { return !!getToken(); }
+// The session token lives in an HttpOnly cookie that page scripts can't read (so an XSS
+// can't steal it); same-origin fetch() sends it automatically. localStorage only keeps
+// the username as a UI hint — the server's 401 is the source of truth.
+localStorage.removeItem('token'); // left over from before cookie sessions
+function isAuthenticated() { return !!localStorage.getItem('username'); }
 function handleAuthExpired() {
-  localStorage.removeItem('token');
   localStorage.removeItem('username');
   window.location.href = '/login.html';
 }
@@ -106,30 +108,21 @@ function isValidIsbn(isbn) {
 
 // ---- API Helpers ----
 
-// Authorization header only (for GETs, which have no body)
-function tokenHeaders() {
-  const token = getToken();
-  return token ? { "Authorization": "Bearer " + token } : {};
-}
-
 async function apiGet(path) {
-  const resp = await fetch(API + path, { headers: tokenHeaders() });
+  const resp = await fetch(API + path);
   if (resp.status === 401) { handleAuthExpired(); return; }
   if (!resp.ok) throw new Error(`GET ${path} failed: ${resp.status}`);
   return resp.json();
 }
 
-function authHeaders() {
-  const h = { "Content-Type": "application/json" };
-  const token = getToken();
-  if (token) h["Authorization"] = "Bearer " + token;
-  return h;
+function jsonHeaders() {
+  return { "Content-Type": "application/json" };
 }
 
 async function apiPost(path, body) {
   const resp = await fetch(API + path, {
     method: "POST",
-    headers: authHeaders(),
+    headers: jsonHeaders(),
     body: JSON.stringify(body),
   });
   if (resp.status === 401) { handleAuthExpired(); return; }
@@ -143,7 +136,7 @@ async function apiPost(path, body) {
 async function apiPut(path, body) {
   const resp = await fetch(API + path, {
     method: "PUT",
-    headers: authHeaders(),
+    headers: jsonHeaders(),
     body: JSON.stringify(body),
   });
   if (resp.status === 401) { handleAuthExpired(); return; }
@@ -155,7 +148,7 @@ async function apiPut(path, body) {
 }
 
 async function apiDelete(path) {
-  const resp = await fetch(API + path, { method: "DELETE", headers: tokenHeaders() });
+  const resp = await fetch(API + path, { method: "DELETE" });
   if (resp.status === 401) { handleAuthExpired(); return; }
   if (!resp.ok && resp.status !== 204)
     throw new Error(`DELETE failed: ${resp.status}`);
@@ -1222,7 +1215,7 @@ async function bulkAddBook(code) {
 
   // Check for duplicate — silent skip with distinct toast
   try {
-    const resp = await fetch(API + "/books/isbn/" + code, { headers: tokenHeaders() });
+    const resp = await fetch(API + "/books/isbn/" + code);
     if (resp.ok) {
       const existing = await resp.json();
       const label = existing.title || code;
@@ -1282,7 +1275,7 @@ async function onBarcodeScanned(code) {
 
   // Check for existing copy
   try {
-    const resp = await fetch(API + "/books/isbn/" + code, { headers: tokenHeaders() });
+    const resp = await fetch(API + "/books/isbn/" + code);
     if (resp.ok) {
       const existing = await resp.json();
       const title = existing.title || code;
@@ -1588,7 +1581,7 @@ async function addBookToShelf(shelfId, bookId) {
   try {
     const resp = await fetch(API + `/shelves/${shelfId}/books`, {
       method: "POST",
-      headers: authHeaders(),
+      headers: jsonHeaders(),
       body: JSON.stringify({ bookId }),
     });
     if (resp.status === 409) {
@@ -2018,7 +2011,7 @@ refreshBtn.addEventListener("click", async () => {
   refreshBtn.disabled = true;
   refreshBtn.textContent = "Refreshing...";
   try {
-    const resp = await fetch(API + "/books/re-enrich", { method: "POST", headers: authHeaders() });
+    const resp = await fetch(API + "/books/re-enrich", { method: "POST", headers: jsonHeaders() });
     if (!resp.ok) throw new Error("Request failed");
     const data = await resp.json();
     const count = data.queued || 0;
@@ -2213,7 +2206,7 @@ let currentGoal = null;
 async function loadCurrentGoal() {
   const year = new Date().getFullYear();
   try {
-    const res = await fetch(`${API}/goals/${year}`, { headers: tokenHeaders() });
+    const res = await fetch(`${API}/goals/${year}`);
     if (res.ok) {
       currentGoal = await res.json();
       renderGoalWidget(currentGoal);
@@ -2282,7 +2275,7 @@ document.getElementById("goal-form").addEventListener("submit", async (e) => {
     const body = isEdit ? { target } : { year, target };
     const res = await fetch(url, {
       method,
-      headers: authHeaders(),
+      headers: jsonHeaders(),
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -2302,7 +2295,7 @@ document.getElementById("goal-delete-btn").addEventListener("click", async () =>
   if (!currentGoal) return;
   if (!confirm("Delete this reading goal?")) return;
   try {
-    await fetch(`${API}/goals/${currentGoal.year}`, { method: "DELETE", headers: authHeaders() });
+    await fetch(`${API}/goals/${currentGoal.year}`, { method: "DELETE", headers: jsonHeaders() });
     closeGoalModal();
     showToast("Goal deleted");
     await loadCurrentGoal();
@@ -2316,7 +2309,7 @@ document.getElementById("goal-delete-btn").addEventListener("click", async () =>
 document.getElementById("export-btn")?.addEventListener("click", async () => {
   try {
     const resp = await fetch(API + "/books/export", {
-      headers: authHeaders()
+      headers: jsonHeaders()
     });
     if (resp.status === 401) { handleAuthExpired(); return; }
     const blob = await resp.blob();
@@ -2347,7 +2340,7 @@ importFileInput?.addEventListener("change", async (e) => {
     const text = await file.text();
     const resp = await fetch(API + "/books/import", {
       method: "POST",
-      headers: { ...authHeaders(), "Content-Type": "text/csv" },
+      headers: { ...jsonHeaders(), "Content-Type": "text/csv" },
       body: text
     });
     if (resp.status === 401) { handleAuthExpired(); return; }
@@ -2596,9 +2589,13 @@ const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #im
     if (logoutBtn) {
       logoutBtn.style.display = "";
       logoutBtn.addEventListener("click", function() {
-        localStorage.removeItem("token");
-        localStorage.removeItem("username");
-        window.location.href = "/login.html";
+        // The cookie is HttpOnly, so only the server can clear it
+        fetch(API + "/auth/logout", { method: "POST" })
+          .catch(() => {})
+          .finally(() => {
+            localStorage.removeItem("username");
+            window.location.href = "/login.html";
+          });
       });
     }
   }

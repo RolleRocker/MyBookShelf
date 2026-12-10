@@ -1,7 +1,9 @@
 // Login page logic. Kept out of login.html so the CSP can forbid inline scripts.
 (function() {
-    // If already logged in, redirect
-    if (localStorage.getItem('token')) {
+    // If already logged in, redirect (the session itself is an HttpOnly cookie; a stale
+    // hint just bounces back here after the app's first 401)
+    localStorage.removeItem('token'); // left over from before cookie sessions
+    if (localStorage.getItem('username')) {
         window.location.href = '/';
         return;
     }
@@ -59,7 +61,6 @@
         })
         .then(function(result) {
             if (result.status === 200 || result.status === 201) {
-                localStorage.setItem('token', result.data.token);
                 localStorage.setItem('username', result.data.user.username);
                 window.location.href = '/';
             } else {
@@ -121,7 +122,6 @@
         })
         .then(function(result) {
             if (result.status === 200 || result.status === 201) {
-                localStorage.setItem('token', result.data.token);
                 localStorage.setItem('username', result.data.user.username);
                 window.location.href = '/';
             } else {

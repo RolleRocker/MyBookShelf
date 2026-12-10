@@ -189,7 +189,7 @@ public class App {
         return new AuthMiddleware(
             tokenService,
             Set.of("/health", "/auth/config"),
-            Set.of("/auth/register", "/auth/login", "/auth/google"),
+            Set.of("/auth/register", "/auth/login", "/auth/google", "/auth/logout"),
             Set.of("/books", "/shelves", "/goals", "/auth", "/mcp"),
             mcpApiKey == null ? Map.of() : Map.of("/mcp", mcpApiKey),
             Set.of(PUBLIC_COVER_PATH)
@@ -302,6 +302,7 @@ public class App {
             router.addRoute("POST", "/auth/register", authController::handleRegister);
             router.addRoute("POST", "/auth/login", authController::handleLogin);
             router.addRoute("POST", "/auth/google", authController::handleGoogleLogin);
+            router.addRoute("POST", "/auth/logout", authController::handleLogout);
             router.addRoute("GET", "/auth/config", authController::handleGetAuthConfig);
         }
 

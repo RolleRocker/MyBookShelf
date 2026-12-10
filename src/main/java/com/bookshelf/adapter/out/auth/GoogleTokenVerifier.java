@@ -122,7 +122,12 @@ public class GoogleTokenVerifier {
             String sub = payload.has("sub") ? payload.get("sub").getAsString() : null;
             if (sub == null || sub.isEmpty()) return null;
 
-            String email = payload.has("email") ? payload.get("email").getAsString() : null;
+            // Only trust the email if Google says it's verified (it may be a claimed, unproven address)
+            boolean emailVerified = payload.has("email_verified")
+                && !payload.get("email_verified").isJsonNull()
+                && payload.get("email_verified").getAsBoolean(); // Gson accepts true and "true"
+            String email = emailVerified && payload.has("email") && !payload.get("email").isJsonNull()
+                ? payload.get("email").getAsString() : null;
             String name = payload.has("name") ? payload.get("name").getAsString() : null;
 
             return new GoogleUserInfo(sub, email, name);
