@@ -19,12 +19,16 @@ import com.bookshelf.adapter.out.persistence.JdbcUserRepository;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.GoalRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
+import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
 import com.bookshelf.framework.http.Router;
 import com.bookshelf.framework.http.StaticFileHandler;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.file.Files;
+import java.util.Map;
 import java.util.Set;
 import java.nio.file.Path;
 
@@ -80,14 +84,29 @@ public class App {
             googleTokenVerifier = new GoogleTokenVerifier(googleClientId);
             logger.info("Google OAuth enabled (client ID configured)");
         }
+        boolean registrationEnabled = "true".equalsIgnoreCase(System.getenv("REGISTRATION_ENABLED"));
+        if (registrationEnabled) {
+            logger.warn("REGISTRATION_ENABLED=true - anyone who can reach this server can create an account");
+        }
+        boolean authDisabled = "true".equalsIgnoreCase(System.getenv("AUTH_DISABLED"));
         AuthController authController = new AuthController(
-            userRepository, jwtUtil, googleTokenVerifier, googleClientId);
-        AuthMiddleware authMiddleware = new AuthMiddleware(
-            jwtUtil,
-            Set.of("/health", "/auth/config"),
-            Set.of("/auth/register", "/auth/login", "/auth/google", "/mcp"),
-            Set.of("/books", "/shelves", "/goals", "/auth", "/mcp")
-        );
+            userRepository, jwtUtil, googleTokenVerifier, googleClientId, registrationEnabled, !authDisabled);
+        String mcpApiKey = System.getenv("MCP_API_KEY");
+        if (mcpApiKey == null || mcpApiKey.isEmpty()) {
+            logger.info("MCP_API_KEY not set - /mcp accepts only user JWTs");
+        } else if (mcpApiKey.length() < MIN_MCP_API_KEY_LENGTH) {
+            logger.warn("MCP_API_KEY is shorter than {} characters - use a long random value", MIN_MCP_API_KEY_LENGTH);
+        }
+        AuthMiddleware authMiddleware = authDisabled ? null : createAuthMiddleware(jwtUtil, mcpApiKey);
+        InetAddress bindAddress = resolveBindAddress(authDisabled, System.getenv("BIND_ADDRESS"));
+        if (authDisabled) {
+            logger.warn("==========================================================");
+            logger.warn(" AUTH_DISABLED=true - DEV MODE: NO LOGIN REQUIRED.");
+            logger.warn(" Anyone who can reach {} can read and modify all data.",
+                bindAddress == null ? "this server (all interfaces)" : bindAddress.getHostAddress());
+            logger.warn(" Never use this setting on a server reachable by others.");
+            logger.warn("==========================================================");
+        }
         Router router = createRouter(
             controller,
             statsController,
@@ -110,7 +129,7 @@ public class App {
                 logger.warn("Invalid APP_PORT '{}', defaulting to 8080", portEnv);
             }
         }
-        HttpServer server = new HttpServer(port, router, authMiddleware);
+        HttpServer server = new HttpServer(port, router, authMiddleware, bindAddress);
         server.start();
         logger.info("Bookshelf server started on port {}", port);
 
@@ -137,6 +156,49 @@ public class App {
         // Block main thread to keep JVM alive (accept thread is daemon)
         Thread.currentThread().join();
     }
+
+    private static final int MIN_MCP_API_KEY_LENGTH = 32;
+
+    /**
+     * Interface to listen on. An explicit BIND_ADDRESS always wins. Otherwise, with auth
+     * disabled the server listens on loopback only, so dev mode is never exposed to the
+     * network by accident; with auth enabled it listens on all interfaces (null).
+     *
+     * <p>In Docker, set BIND_ADDRESS=0.0.0.0 (the container must accept forwarded traffic)
+     * and restrict exposure with the port mapping instead, e.g. {@code 127.0.0.1:8080:8080}.
+     */
+    public static InetAddress resolveBindAddress(boolean authDisabled, String bindAddressEnv) throws UnknownHostException {
+        if (bindAddressEnv != null && !bindAddressEnv.isBlank()) {
+            return InetAddress.getByName(bindAddressEnv.trim());
+        }
+        return authDisabled ? InetAddress.getLoopbackAddress() : null;
+    }
+
+    /**
+     * Single source of truth for which routes are public. Tests use this too, so the
+     * production auth configuration is what gets tested.
+     *
+     * @param mcpApiKey optional static bearer key accepted on {@code POST /mcp} only
+     *        (for MCP clients, which can't refresh 24h JWTs). Null/empty disables it.
+     */
+    public static AuthMiddleware createAuthMiddleware(TokenService tokenService, String mcpApiKey) {
+        return new AuthMiddleware(
+            tokenService,
+            Set.of("/health", "/auth/config"),
+            Set.of("/auth/register", "/auth/login", "/auth/google"),
+            Set.of("/books", "/shelves", "/goals", "/auth", "/mcp"),
+            mcpApiKey == null ? Map.of() : Map.of("/mcp", mcpApiKey),
+            Set.of(PUBLIC_COVER_PATH)
+        );
+    }
+
+    /**
+     * Cover images are public: {@code <img>} tags can't send a bearer token, book IDs are
+     * random UUIDs, and the content is publisher cover art. Only the exact
+     * {@code /books/{uuid}/cover} shape matches; everything else under /books stays protected.
+     */
+    static final java.util.regex.Pattern PUBLIC_COVER_PATH = java.util.regex.Pattern.compile(
+        "/books/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/cover");
 
     public static Router createRouter(
         BookController controller,

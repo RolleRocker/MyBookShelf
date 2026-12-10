@@ -52,12 +52,7 @@ public class GoalApiTest {
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
         AuthController authController = new AuthController(userRepository, jwtUtil);
-        AuthMiddleware authMiddleware = new AuthMiddleware(
-            jwtUtil,
-            java.util.Set.of("/health", "/auth/config"),
-            java.util.Set.of("/auth/register", "/auth/login", "/auth/google", "/mcp"),
-            java.util.Set.of("/books", "/shelves", "/goals", "/auth", "/mcp")
-        );
+        AuthMiddleware authMiddleware = App.createAuthMiddleware(jwtUtil, null);
         BookStatsController statsController = new BookStatsController(bookRepository);
         BookCsvController csvController = new BookCsvController(bookRepository, null);
         Router router = App.createRouter(bookController, statsController, csvController, shelfController, mcpController, goalController, authController);

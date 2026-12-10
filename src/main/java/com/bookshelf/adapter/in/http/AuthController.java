@@ -20,21 +20,59 @@ public class AuthController {
     private final TokenService tokenService;
     private final GoogleTokenVerifier googleTokenVerifier;
     private final String googleClientId;
+    private final boolean registrationEnabled;
+    private final boolean authRequired;
     private final Gson gson = new Gson();
 
+    static final String REGISTRATION_CLOSED_MESSAGE = "registration is disabled";
+
+    /** Convenience constructor with open registration (used by tests). */
     public AuthController(UserRepository userRepository, TokenService tokenService) {
-        this(userRepository, tokenService, null, null);
+        this(userRepository, tokenService, null, null, true);
     }
 
+    /** Convenience constructor with open registration (used by tests). */
     public AuthController(UserRepository userRepository, TokenService tokenService,
                           GoogleTokenVerifier googleTokenVerifier, String googleClientId) {
+        this(userRepository, tokenService, googleTokenVerifier, googleClientId, true);
+    }
+
+    /**
+     * @param registrationEnabled when false, new accounts (password or first-time Google sign-in)
+     *        can only be created while the user table is empty, so the first user can bootstrap
+     *        the instance and everyone after is refused. Existing users can always log in.
+     */
+    public AuthController(UserRepository userRepository, TokenService tokenService,
+                          GoogleTokenVerifier googleTokenVerifier, String googleClientId,
+                          boolean registrationEnabled) {
+        this(userRepository, tokenService, googleTokenVerifier, googleClientId, registrationEnabled, true);
+    }
+
+    /**
+     * @param authRequired false when the server runs with AUTH_DISABLED (local dev mode);
+     *        reported by {@code GET /auth/config} so the frontend can skip the login page.
+     */
+    public AuthController(UserRepository userRepository, TokenService tokenService,
+                          GoogleTokenVerifier googleTokenVerifier, String googleClientId,
+                          boolean registrationEnabled, boolean authRequired) {
+        this.authRequired = authRequired;
         this.userRepository = userRepository;
         this.tokenService = tokenService;
         this.googleTokenVerifier = googleTokenVerifier;
         this.googleClientId = googleClientId;
+        this.registrationEnabled = registrationEnabled;
+    }
+
+    /** True if a new account may be created right now. */
+    boolean isRegistrationOpen() {
+        return registrationEnabled || userRepository.count() == 0;
     }
 
     public HttpResponse handleRegister(HttpRequest request) {
+        if (!isRegistrationOpen()) {
+            return HttpResponse.forbidden(REGISTRATION_CLOSED_MESSAGE);
+        }
+
         JsonObject body = ControllerUtils.parseJsonBody(request.getBody());
         if (body == null) return HttpResponse.badRequest("Invalid JSON");
 
@@ -138,6 +176,9 @@ public class AuthController {
         }
 
         // Create new user
+        if (!isRegistrationOpen()) {
+            return HttpResponse.forbidden(REGISTRATION_CLOSED_MESSAGE);
+        }
         String username = deriveUsername(googleUser.getEmail(), googleUser.getName());
         User user = new User();
         user.setId(UUID.randomUUID());
@@ -163,6 +204,8 @@ public class AuthController {
         } else {
             config.add("googleClientId", null);
         }
+        config.addProperty("registrationOpen", isRegistrationOpen());
+        config.addProperty("authRequired", authRequired);
         return HttpResponse.ok(gson.toJson(config));
     }
 

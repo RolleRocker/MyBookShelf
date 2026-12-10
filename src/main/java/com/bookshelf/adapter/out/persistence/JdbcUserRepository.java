@@ -124,6 +124,19 @@ public class JdbcUserRepository implements UserRepository {
         }
     }
 
+    @Override
+    public long count() {
+        String sql = "SELECT COUNT(*) FROM users";
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+            rs.next();
+            return rs.getLong(1);
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to count users", e);
+        }
+    }
+
     private User mapRow(ResultSet rs) throws SQLException {
         User user = new User();
         user.setId(rs.getObject("id", UUID.class));

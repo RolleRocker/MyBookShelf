@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **327 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **382 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -59,13 +59,27 @@ docker compose up --build
 
 The app will be available at **http://localhost:8080**.
 
-### Run from source (development)
+### Run from source
 
-This runs the server with an in-memory store (no database needed):
+Needs PostgreSQL on `localhost:5432` (e.g. `docker compose up -d db`):
 
 ```bash
 ./gradlew run
 ```
+
+### Local dev mode (no login)
+
+For local use you can turn login off. Dev mode only listens on `127.0.0.1`, so other machines can't reach it.
+
+```bash
+# Docker: same database as normal mode, port published on 127.0.0.1 only
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+
+# From source (needs PostgreSQL on localhost:5432)
+./gradlew runDev
+```
+
+The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works without a key. To switch back, run the normal `docker compose up --build -d`. Never set `AUTH_DISABLED=true` on a server other people can reach.
 
 ### Run tests
 
@@ -73,7 +87,7 @@ This runs the server with an in-memory store (no database needed):
 ./gradlew test
 ```
 
-All 327 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 382 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -106,11 +120,11 @@ All 327 unit tests use an in-memory repository — no database or Docker require
 | `GET` | `/goals/{year}` | Get a specific year's goal with progress | `200` |
 | `PUT` | `/goals/{year}` | Update goal target | `200` |
 | `DELETE` | `/goals/{year}` | Delete a reading goal | `204` |
-| `POST` | `/auth/register` | Register a new user (returns JWT) | `201` |
+| `POST` | `/auth/register` | Register a new user (returns JWT). `403` when registration is closed | `201` |
 | `POST` | `/auth/login` | Login with credentials (returns JWT) | `200` |
 | `POST` | `/auth/google` | Login with Google ID token | `200`/`201` |
-| `GET` | `/auth/config` | Returns `{googleClientId}` for frontend | `200` |
-| `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC) | `200` |
+| `GET` | `/auth/config` | Returns `{googleClientId, registrationOpen, authRequired}` for frontend | `200` |
+| `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
 ### Create a book
 
@@ -240,10 +254,15 @@ src/test/java/com/bookshelf/
 ├── BookApiTest.java            # 141 tests — CRUD, filtering, search, sorting, ratings, dates, pagination, stats, CSV, field limits, HTTP parsing
 ├── BookMetadataTest.java       # 43 tests — metadata parsing, Google Books, enrichment logic
 ├── ShelfApiTest.java           # 63 tests — shelf CRUD, book assignment, reordering, stats, validation
-├── McpTest.java                # 21 tests — MCP JSON-RPC protocol and tool implementations
+├── McpTest.java                # 26 tests — MCP JSON-RPC protocol, tool implementations, auth
 ├── GoalApiTest.java            # 17 tests — reading goal CRUD, progress, validation, year boundaries
-├── AuthApiTest.java            # 19 tests — register, login, JWT auth, protected endpoints, input boundaries
+├── AuthApiTest.java            # 20 tests — register, login, JWT auth, protected endpoints, input boundaries
 ├── GoogleAuthApiTest.java      # 11 tests — Google OAuth with test RSA key pair
+├── AuthMiddlewareTest.java     # 13 tests — public routes, MCP API key scoping, public cover images
+├── FrontendAuthTest.java       #  4 tests — every app.js fetch() to the API sends the token
+├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
+├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
+├── DevModeTest.java            # 10 tests — AUTH_DISABLED: no login, loopback-only binding, /auth/config flag
 ├── JwtUtilTest.java            #  8 tests — JWT roundtrip, tampered tokens, alg:none bypass
 ├── PasswordUtilTest.java       #  4 tests — hash roundtrip, salt uniqueness
 └── OpenLibraryTest.java        # 11 integration tests — live Open Library API (excluded from default run)
@@ -278,11 +297,15 @@ static/
 | `GOOGLE_BOOKS_API_KEY` | *(none)* | Optional — raises Google Books API quota |
 | `JWT_SECRET` | *(random)* | HMAC-SHA256 secret for JWT tokens. Random if not set (tokens won't survive restarts) |
 | `GOOGLE_CLIENT_ID` | *(none)* | Google OAuth client ID. Enables "Sign in with Google" on login page |
+| `MCP_API_KEY` | *(none)* | Static bearer key accepted on `POST /mcp` only (for MCP clients). Unset = `/mcp` needs a user JWT |
+| `AUTH_DISABLED` | `false` | `true` = local dev mode: no login anywhere. Listens on 127.0.0.1 unless `BIND_ADDRESS` is set |
+| `BIND_ADDRESS` | *(all interfaces)* | Interface to listen on. Defaults to `127.0.0.1` when `AUTH_DISABLED=true` |
+| `REGISTRATION_ENABLED` | `false` | `true` lets anyone create an account. When `false`, only the first account can be created (password or Google) |
 
 ## Testing
 
 ```bash
-# Run all unit tests (327 tests)
+# Run all unit tests (382 tests)
 ./gradlew test
 
 # Run integration tests (11 tests, requires network)
@@ -323,6 +346,7 @@ MyBookShelf exposes an MCP (Model Context Protocol) endpoint at `POST /mcp` usin
 ### Prerequisites
 
 - The bookshelf server must be running (`./gradlew run` or `docker compose up --build -d`)
+- `POST /mcp` requires authentication. Set the same `MCP_API_KEY` for the server (e.g. in `.env`) and in the environment Claude Code runs in (generate one with `openssl rand -hex 32`)
 
 ### Configuration
 
@@ -333,7 +357,10 @@ The project includes a `.mcp.json` that Claude Code reads automatically:
   "mcpServers": {
     "bookshelf": {
       "type": "http",
-      "url": "http://localhost:8080/mcp"
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_API_KEY:-}"
+      }
     }
   }
 }

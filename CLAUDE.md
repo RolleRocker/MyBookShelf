@@ -11,12 +11,14 @@ A personal bookshelf REST API built from scratch in Java 17+ using only `java.ne
 ```bash
 ./gradlew build                  # Build
 ./gradlew run                    # Run server (default port 8080)
+./gradlew runDev                 # Run with AUTH_DISABLED=true (no login, 127.0.0.1 only)
 ./gradlew test                   # Run all unit tests
 ./gradlew test --tests "com.bookshelf.BookApiTest"              # Single test class
 ./gradlew test --tests "com.bookshelf.BookApiTest.testMethod"   # Single test method
 ./gradlew integrationTest        # OpenLibraryTest only (live network)
 ./gradlew shadowJar              # Build fat JAR
 docker compose up --build        # Build and run with PostgreSQL
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d  # Dev mode in Docker (no login, 127.0.0.1 only)
 docker compose down              # Stop containers (keeps data)
 docker compose down -v           # Stop and remove data volumes
 ```
@@ -114,11 +116,11 @@ com.bookshelf
 | `GET`    | `/goals/{year}`       | Get year's goal with progress            | 200 |
 | `PUT`    | `/goals/{year}`       | Update goal target                       | 200 |
 | `DELETE` | `/goals/{year}`       | Delete reading goal                      | 204 |
-| `POST`   | `/mcp`                | MCP Streamable HTTP (JSON-RPC)           | 200 |
-| `POST`   | `/auth/register`      | Register user (returns JWT)              | 201 |
+| `POST`   | `/mcp`                | MCP Streamable HTTP (JSON-RPC). JWT or `MCP_API_KEY` | 200 |
+| `POST`   | `/auth/register`      | Register user (returns JWT); 403 if closed | 201 |
 | `POST`   | `/auth/login`         | Login (returns JWT)                      | 200 |
 | `POST`   | `/auth/google`        | Google OAuth login                       | 200/201 |
-| `GET`    | `/auth/config`        | Returns `{googleClientId}`               | 200 |
+| `GET`    | `/auth/config`        | Returns `{googleClientId, registrationOpen, authRequired}` | 200 |
 
 ### `GET /books` Query Parameters
 
@@ -136,7 +138,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-fi
 
 ### Error Responses
 
-All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `404` (not found), `405` (bad method), `409` (duplicate).
+All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed), `404` (not found), `405` (bad method), `409` (duplicate).
 
 ## Key Design Decisions
 
@@ -149,16 +151,16 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 - **Duplicate ISBNs allowed** — `findByIsbn` returns the oldest
 - **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
-- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Public routes: `GET /health`, `GET /auth/config`, static files; all API data GETs require auth. `POST /auth/*`, `POST /mcp` are public. Tokens expire after 24h. Password: 8-128 chars
+- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Public routes: `GET /health`, `GET /auth/config`, static files, `GET /books/{uuid}/cover` (`<img>` can't send a token), `POST /auth/{register,login,google}`. Frontend: every API `fetch` must pass `headers: tokenHeaders()` (GET) or `authHeaders()` — enforced by `FrontendAuthTest`. Everything else (incl. `POST /mcp`) needs a JWT; `POST /mcp` also accepts `MCP_API_KEY` (exact path only). Route config lives in `App.createAuthMiddleware` — tests use it too. Tokens expire after 24h. Password: 8-128 chars
 - **Google OAuth** — GIS credential flow. Backend verifies RS256 ID tokens using Google JWKS public keys (cached, volatile immutable Map for atomic refresh). Google-only users have null password/salt
 - **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
-- **HTTP hardening** — security headers (X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy). Request parser rejects Transfer-Encoding (prevents smuggling), conflicting Content-Length, unsupported HTTP versions, URIs > 8KB. CRLF sanitization on status text and headers. SSRF allowlist for image downloads (covers.openlibrary.org, books.google.com, *.us.archive.org)
+- **HTTP hardening** — security headers (X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy). CSP (`ResponseWriter.CONTENT_SECURITY_POLICY`) forbids inline scripts and inline `on*=` handlers — put JS in `static/*.js` and use `addEventListener`; `ContentSecurityPolicyTest` scans static files for violations. Request parser rejects Transfer-Encoding (prevents smuggling), conflicting Content-Length, unsupported HTTP versions, URIs > 8KB. CRLF sanitization on status text and headers. SSRF allowlist for image downloads (covers.openlibrary.org, books.google.com, *.us.archive.org)
 - **Logging** — SLF4J 2.0.17 + Logback 1.5.32. `RequestLogger`: INFO (2xx/3xx), WARN (4xx), ERROR (5xx). All controllers use SLF4J
 - **DB schema** — `NULL` allowed for `title`/`author` to support ISBN-only creation. Migrations use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` (safe to re-run). DB uses `snake_case`, Java uses `camelCase`
 
 ## MCP Integration
 
-`POST /mcp` — Streamable HTTP transport (stateless), JSON-RPC 2.0. Tools: `check_book`, `search_books`, `list_books`, `get_book_by_isbn`, `get_bookshelf_stats`. Configured via `.mcp.json`. Server must be running.
+`POST /mcp` — Streamable HTTP transport (stateless), JSON-RPC 2.0. Requires `Authorization: Bearer <JWT or MCP_API_KEY>`; `.mcp.json` sends `${MCP_API_KEY}` from Claude Code's environment. Tools: `check_book`, `search_books`, `list_books`, `get_book_by_isbn`, `get_bookshelf_stats`. Configured via `.mcp.json`. Server must be running.
 
 ## Environment Variables
 
@@ -173,18 +175,27 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 | `GOOGLE_BOOKS_API_KEY` | *(none)* | Optional — raises Google Books API quota |
 | `JWT_SECRET` | *(random)* | HMAC-SHA256 secret for JWT. Random if unset (tokens won't survive restarts) |
 | `GOOGLE_CLIENT_ID` | *(none)* | Enables "Sign in with Google" if set |
+| `MCP_API_KEY` | *(none)* | Static bearer key for `POST /mcp` only. Unset = JWT required |
+| `AUTH_DISABLED` | `false` | `true` = dev mode, no auth at all (HttpServer gets null AuthMiddleware). Binds 127.0.0.1 unless `BIND_ADDRESS` set |
+| `BIND_ADDRESS` | *(all)* | Listen interface. Resolved by `App.resolveBindAddress` |
+| `REGISTRATION_ENABLED` | `false` | `true` = open sign-up. `false` = only the first account (password or Google) can be created |
 
 ## Testing
 
-Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 327 tests total:
+Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 382 tests total:
 
 - **`BookApiTest`** (141) — CRUD, filtering, search, sorting, ratings, dates, reviews, validation, covers, pagination, stats, CSV, header limits, field length limits, formula injection, HTTP parsing edge cases
 - **`BookMetadataTest`** (43) — `deriveGenre()`, Google Books parsing, `mergeMetadata()`
 - **`ShelfApiTest`** (63) — shelf CRUD, book assignment, reordering, stats, validation, field length limits
-- **`McpTest`** (21) — JSON-RPC protocol + all 5 tools
+- **`McpTest`** (26) — JSON-RPC protocol + all 5 tools + auth required
 - **`GoalApiTest`** (17) — goal CRUD, progress, validation, year boundary tests
-- **`AuthApiTest`** (19) — register, login, token validation, protected endpoints, input boundary tests
+- **`AuthApiTest`** (20) — register, login, token validation, protected endpoints, input boundary tests
 - **`GoogleAuthApiTest`** (11) — Google OAuth with test RSA keys
+- **`AuthMiddlewareTest`** (13) — public route config, MCP API key scoped to `/mcp`, public cover images
+- **`FrontendAuthTest`** (4) — static scan: every `app.js` `fetch()` to a protected API path passes headers
+- **`RegistrationTest`** (10) — closed registration, first-user bootstrap, Google sign-up gating
+- **`ContentSecurityPolicyTest`** (12) — CSP vs. static files: no inline scripts/handlers, WASM + GIS allowed
+- **`DevModeTest`** (10) — AUTH_DISABLED: no-token access, loopback-only bind, `authRequired` flag
 - **`JwtUtilTest`** (8) — JWT roundtrip, tampered tokens, special chars, alg:none bypass
 - **`PasswordUtilTest`** (4) — hash roundtrip, salt uniqueness
 - **`OpenLibraryTest`** (11) — live integration (excluded from default run; `./gradlew integrationTest`)

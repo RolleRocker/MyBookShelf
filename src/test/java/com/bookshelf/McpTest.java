@@ -48,12 +48,7 @@ public class McpTest {
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
         AuthController authController = new AuthController(userRepository, jwtUtil);
-        AuthMiddleware authMiddleware = new AuthMiddleware(
-            jwtUtil,
-            java.util.Set.of("/health", "/auth/config"),
-            java.util.Set.of("/auth/register", "/auth/login", "/auth/google", "/mcp"),
-            java.util.Set.of("/books", "/shelves", "/goals", "/auth", "/mcp")
-        );
+        AuthMiddleware authMiddleware = App.createAuthMiddleware(jwtUtil, null);
         BookStatsController statsController = new BookStatsController(repository);
         BookCsvController csvController = new BookCsvController(repository, null);
         Router router = App.createRouter(controller, statsController, csvController, shelfController, mcpController, goalController, authController);
@@ -99,13 +94,18 @@ public class McpTest {
     // --- Helper methods ---
 
     private HttpResponse<String> mcpPost(String jsonBody) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder()
+        return mcpPostWithAuthHeader(jsonBody, "Bearer " + authToken);
+    }
+
+    /** POST /mcp with an explicit Authorization header value, or none if null. */
+    private HttpResponse<String> mcpPostWithAuthHeader(String jsonBody, String authHeader) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/mcp"))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-                .build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody));
+        if (authHeader != null) builder.header("Authorization", authHeader);
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private String jsonRpc(int id, String method, String paramsJson) {
@@ -412,5 +412,56 @@ public class McpTest {
         assertTrue(result.get("isError").getAsBoolean());
         String text = result.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
         assertTrue(text.contains("Unknown tool"));
+    }
+
+    // --- Authentication (POST /mcp must not be public) ---
+
+    @Test
+    void t70_listBooksWithoutTokenIsRejectedAndLeaksNothing() throws Exception {
+        addBook("Secret Diary", "Private Author", "READING", 0);
+
+        HttpResponse<String> response = mcpPostWithAuthHeader(toolCall(1, "list_books", "{}"), null);
+
+        assertEquals(401, response.statusCode());
+        assertFalse(response.body().contains("Secret Diary"), "401 body must not contain library data");
+    }
+
+    @Test
+    void t71_everyMcpMethodRequiresAuth() throws Exception {
+        String[] bodies = {
+            jsonRpc(1, "initialize", "{}"),
+            jsonRpc(2, "tools/list", "{}"),
+            jsonRpc(3, "ping", "{}"),
+            toolCall(4, "search_books", "{\"query\":\"a\"}"),
+            toolCall(5, "get_bookshelf_stats", "{}"),
+        };
+        for (String body : bodies) {
+            assertEquals(401, mcpPostWithAuthHeader(body, null).statusCode(), body);
+        }
+    }
+
+    @Test
+    void t72_invalidOrTamperedTokenIsRejected() throws Exception {
+        String body = toolCall(1, "list_books", "{}");
+        assertEquals(401, mcpPostWithAuthHeader(body, "Bearer not-a-jwt").statusCode());
+        assertEquals(401, mcpPostWithAuthHeader(body, "Bearer " + authToken + "x").statusCode());
+        assertEquals(401, mcpPostWithAuthHeader(body, authToken).statusCode(), "missing 'Bearer ' prefix");
+        assertEquals(401, mcpPostWithAuthHeader(body, "Bearer ").statusCode());
+    }
+
+    @Test
+    void t73_tokenSignedWithOtherSecretIsRejected() throws Exception {
+        String forged = new JwtUtil("some-other-secret")
+                .createToken(java.util.UUID.randomUUID(), "attacker");
+        HttpResponse<String> response = mcpPostWithAuthHeader(toolCall(1, "list_books", "{}"), "Bearer " + forged);
+        assertEquals(401, response.statusCode());
+    }
+
+    @Test
+    void t74_validJwtIsAccepted() throws Exception {
+        addBook("Visible Book", "Some Author", "FINISHED", 0);
+        HttpResponse<String> response = mcpPost(toolCall(1, "list_books", "{}"));
+        assertEquals(200, response.statusCode());
+        assertTrue(getToolResultText(response).contains("Visible Book"));
     }
 }

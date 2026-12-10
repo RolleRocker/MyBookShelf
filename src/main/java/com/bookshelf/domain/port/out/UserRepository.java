@@ -11,4 +11,5 @@ public interface UserRepository {
     Optional<User> findByGoogleId(String googleId);
     User save(User user);
     void update(User user);
+    long count();
 }

@@ -8,6 +8,25 @@ import java.util.Map;
 
 public class ResponseWriter {
 
+    /**
+     * No inline scripts or inline event handlers are allowed — all JS lives in static/*.js.
+     * <ul>
+     *   <li>{@code 'wasm-unsafe-eval'} lets the barcode scanner compile its WebAssembly
+     *       (zbar-wasm) without permitting JS {@code eval}.</li>
+     *   <li>The {@code accounts.google.com/gsi/} entries are the ones Google Identity Services
+     *       documents as required for the Sign-in-with-Google button (script, iframe, XHR, stylesheet).</li>
+     * </ul>
+     */
+    public static final String CONTENT_SECURITY_POLICY =
+        "default-src 'self'; "
+        + "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; "
+        + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; "
+        + "font-src https://fonts.gstatic.com; "
+        + "frame-src https://accounts.google.com/gsi/; "
+        + "connect-src 'self' https://accounts.google.com/gsi/; "
+        + "img-src 'self' data: blob:; "
+        + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
     public static void write(OutputStream output, HttpResponse response) throws IOException {
         StringBuilder sb = new StringBuilder();
 
@@ -31,10 +50,7 @@ public class ResponseWriter {
         // Security headers (defaults)
         allHeaders.put("X-Content-Type-Options", "nosniff");
         allHeaders.put("X-Frame-Options", "DENY");
-        allHeaders.put("Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            + "font-src https://fonts.gstatic.com; script-src 'self' https://accounts.google.com; "
-            + "img-src 'self' data: blob:; connect-src 'self'");
+        allHeaders.put("Content-Security-Policy", CONTENT_SECURITY_POLICY);
         allHeaders.put("Referrer-Policy", "strict-origin-when-cross-origin");
 
         // Response-specific headers override security defaults

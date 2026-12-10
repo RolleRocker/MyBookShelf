@@ -106,8 +106,15 @@ function isValidIsbn(isbn) {
 
 // ---- API Helpers ----
 
+// Authorization header only (for GETs, which have no body)
+function tokenHeaders() {
+  const token = getToken();
+  return token ? { "Authorization": "Bearer " + token } : {};
+}
+
 async function apiGet(path) {
-  const resp = await fetch(API + path);
+  const resp = await fetch(API + path, { headers: tokenHeaders() });
+  if (resp.status === 401) { handleAuthExpired(); return; }
   if (!resp.ok) throw new Error(`GET ${path} failed: ${resp.status}`);
   return resp.json();
 }
@@ -148,9 +155,7 @@ async function apiPut(path, body) {
 }
 
 async function apiDelete(path) {
-  const token = getToken();
-  const headers = token ? { "Authorization": "Bearer " + token } : {};
-  const resp = await fetch(API + path, { method: "DELETE", headers: headers });
+  const resp = await fetch(API + path, { method: "DELETE", headers: tokenHeaders() });
   if (resp.status === 401) { handleAuthExpired(); return; }
   if (!resp.ok && resp.status !== 204)
     throw new Error(`DELETE failed: ${resp.status}`);
@@ -1217,7 +1222,7 @@ async function bulkAddBook(code) {
 
   // Check for duplicate — silent skip with distinct toast
   try {
-    const resp = await fetch(API + "/books/isbn/" + code);
+    const resp = await fetch(API + "/books/isbn/" + code, { headers: tokenHeaders() });
     if (resp.ok) {
       const existing = await resp.json();
       const label = existing.title || code;
@@ -1277,7 +1282,7 @@ async function onBarcodeScanned(code) {
 
   // Check for existing copy
   try {
-    const resp = await fetch(API + "/books/isbn/" + code);
+    const resp = await fetch(API + "/books/isbn/" + code, { headers: tokenHeaders() });
     if (resp.ok) {
       const existing = await resp.json();
       const title = existing.title || code;
@@ -1354,7 +1359,7 @@ function renderShelfCard(shelf) {
   const ids = shelf.coverBookIds || [];
   for (let i = 0; i < 4; i++) {
     if (i < ids.length) {
-      collageHtml += `<img src="/books/${ids[i]}/cover" alt="" class="collage-img" onerror="this.style.background='${sanitizeColor(shelf.color)}';this.src='';">`;
+      collageHtml += `<img src="/books/${ids[i]}/cover" alt="" class="collage-img">`;
     } else {
       collageHtml += `<div class="collage-empty" style="background:${sanitizeColor(shelf.color)}"></div>`;
     }
@@ -1368,6 +1373,14 @@ function renderShelfCard(shelf) {
       <div class="shelf-card-count">${count} book${count !== 1 ? "s" : ""}</div>
     </div>
   `;
+
+  // Fallback for missing covers (attached here: the CSP blocks inline onerror attributes)
+  card.querySelectorAll(".collage-img").forEach((img) => {
+    img.addEventListener("error", () => {
+      img.style.background = sanitizeColor(shelf.color);
+      img.removeAttribute("src");
+    }, { once: true });
+  });
 
   // Click to select shelf
   card.addEventListener("click", (e) => {
@@ -2200,7 +2213,7 @@ let currentGoal = null;
 async function loadCurrentGoal() {
   const year = new Date().getFullYear();
   try {
-    const res = await fetch(`${API}/goals/${year}`);
+    const res = await fetch(`${API}/goals/${year}`, { headers: tokenHeaders() });
     if (res.ok) {
       currentGoal = await res.json();
       renderGoalWidget(currentGoal);
@@ -2567,15 +2580,18 @@ document.getElementById("next-page")?.addEventListener("click", () => {
 });
 
 // ---- Auth UI ----
+const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #import-btn, #refresh-btn";
+
 (function setupAuth() {
   const logoutBtn = document.getElementById("logout-btn");
   const loginBtn = document.getElementById("login-btn");
   if (!isAuthenticated()) {
     // Hide write controls for unauthenticated users
-    document.querySelectorAll("#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #import-btn, #refresh-btn").forEach(
+    document.querySelectorAll(WRITE_CONTROLS).forEach(
       el => el.style.display = "none"
     );
     if (loginBtn) loginBtn.style.display = "";
+    enableDevModeIfAuthDisabled(loginBtn);
   } else {
     if (logoutBtn) {
       logoutBtn.style.display = "";
@@ -2587,6 +2603,24 @@ document.getElementById("next-page")?.addEventListener("click", () => {
     }
   }
 })();
+
+// Local dev mode (server started with AUTH_DISABLED=true): no login needed, so show
+// everything a logged-in user would see and mark the page clearly as dev mode.
+async function enableDevModeIfAuthDisabled(loginBtn) {
+  try {
+    const config = await fetch(API + "/auth/config").then((r) => r.json());
+    if (config.authRequired !== false) return;
+  } catch {
+    return;
+  }
+  document.querySelectorAll(WRITE_CONTROLS).forEach((el) => (el.style.display = ""));
+  if (loginBtn) loginBtn.style.display = "none";
+  const badge = document.createElement("span");
+  badge.className = "logout-btn dev-mode-badge";
+  badge.textContent = "Dev mode";
+  badge.title = "Server is running with AUTH_DISABLED=true: no login required";
+  loginBtn?.parentNode?.insertBefore(badge, loginBtn);
+}
 
 // ---- Init ----
 restoreSidebarState();

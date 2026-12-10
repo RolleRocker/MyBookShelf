@@ -3,6 +3,7 @@ package com.bookshelf.framework.http;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.concurrent.ExecutorService;
@@ -16,6 +17,7 @@ public class HttpServer {
     private final int port;
     private final Router router;
     private final AuthMiddleware authMiddleware;
+    private final InetAddress bindAddress;
     private volatile ServerSocket serverSocket;
     private volatile ExecutorService threadPool;
     private volatile boolean running;
@@ -25,13 +27,22 @@ public class HttpServer {
     }
 
     public HttpServer(int port, Router router, AuthMiddleware authMiddleware) {
+        this(port, router, authMiddleware, null);
+    }
+
+    /**
+     * @param authMiddleware null disables authentication entirely (local dev mode)
+     * @param bindAddress interface to listen on; null = all interfaces
+     */
+    public HttpServer(int port, Router router, AuthMiddleware authMiddleware, InetAddress bindAddress) {
         this.port = port;
         this.router = router;
         this.authMiddleware = authMiddleware;
+        this.bindAddress = bindAddress;
     }
 
     public void start() throws IOException {
-        serverSocket = new ServerSocket(port);
+        serverSocket = new ServerSocket(port, SOCKET_BACKLOG, bindAddress);
         threadPool = Executors.newFixedThreadPool(THREAD_POOL_SIZE);
         running = true;
 
@@ -52,6 +63,7 @@ public class HttpServer {
     }
 
     private static final int THREAD_POOL_SIZE = 10;
+    private static final int SOCKET_BACKLOG = 50; // java.net.ServerSocket default
     private static final int READ_TIMEOUT_MS = 30_000;
 
     private void handleConnection(Socket socket) {
@@ -123,6 +135,10 @@ public class HttpServer {
                 threadPool.shutdownNow();
             }
         }
+    }
+
+    public InetAddress getBindAddress() {
+        return serverSocket != null ? serverSocket.getInetAddress() : bindAddress;
     }
 
     public int getPort() {

@@ -52,3 +52,13 @@ tasks.register('integrationTest', Test) {
 shadowJar {
     mergeServiceFiles()
 }
+
+// Local dev mode: no login, listens on 127.0.0.1 only. Needs PostgreSQL on localhost:5432
+// (e.g. `docker compose up -d db`).
+tasks.register('runDev', JavaExec) {
+    group = 'application'
+    description = 'Runs the server locally with AUTH_DISABLED=true (no login, loopback only)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = application.mainClass
+    environment 'AUTH_DISABLED', 'true'
+}

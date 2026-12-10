@@ -1,0 +1,16 @@
+# Local dev mode: no login required.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+#
+# Uses the same database (your real books) as the normal setup. The app port is
+# published on 127.0.0.1 only, so nothing outside this machine can reach it.
+# To go back to normal mode, run the plain `docker compose up --build -d`.
+services:
+  app:
+    environment:
+      AUTH_DISABLED: "true"
+      # The container must listen on all its interfaces to receive Docker's port
+      # forwarding; exposure is limited by the 127.0.0.1 port mapping below.
+      BIND_ADDRESS: 0.0.0.0
+    ports: !override
+      - "127.0.0.1:8080:8080"

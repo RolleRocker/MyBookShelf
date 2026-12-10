@@ -41,4 +41,9 @@ public class InMemoryUserRepository implements UserRepository {
     public void update(User user) {
         store.put(user.getId(), user);
     }
+
+    @Override
+    public long count() {
+        return store.size();
+    }
 }

@@ -46,12 +46,7 @@ public class AuthApiTest {
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
         AuthController authController = new AuthController(userRepository, jwtUtil);
-        AuthMiddleware authMiddleware = new AuthMiddleware(
-            jwtUtil,
-            java.util.Set.of("/health", "/auth/config"),
-            java.util.Set.of("/auth/register", "/auth/login", "/auth/google", "/mcp"),
-            java.util.Set.of("/books", "/shelves", "/goals", "/auth", "/mcp")
-        );
+        AuthMiddleware authMiddleware = App.createAuthMiddleware(jwtUtil, null);
         BookStatsController statsController = new BookStatsController(bookRepository);
         BookCsvController csvController = new BookCsvController(bookRepository, null);
         Router router = App.createRouter(bookController, statsController, csvController, shelfController, mcpController, goalController, authController);
@@ -296,5 +291,27 @@ public class AuthApiTest {
                 .build(),
             HttpResponse.BodyHandlers.ofString());
         assertEquals(401, resp.statusCode());
+    }
+
+    @Test
+    void t20_coverImageLoadsWithoutTokenButBookDetailsDoNot() throws Exception {
+        // <img src="/books/{id}/cover"> can't send an Authorization header
+        java.util.UUID id = java.util.UUID.randomUUID();
+        com.bookshelf.domain.model.Book book = new com.bookshelf.domain.model.Book();
+        book.setId(id);
+        book.setTitle("Covered");
+        book.setAuthor("Someone");
+        book.setReadStatus(com.bookshelf.domain.model.ReadStatus.WANT_TO_READ);
+        book.setCoverData(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3});
+        bookRepository.save(book);
+
+        HttpResponse<byte[]> cover = client.send(
+            HttpRequest.newBuilder().uri(URI.create(baseUrl() + "/books/" + id + "/cover")).GET().build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, cover.statusCode());
+        assertArrayEquals(book.getCoverData(), cover.body());
+
+        assertEquals(401, get("/books/" + id).statusCode(), "book details still require auth");
+        assertEquals(401, get("/books").statusCode());
     }
 }

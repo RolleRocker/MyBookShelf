@@ -88,6 +88,15 @@ public class HttpResponse {
         );
     }
 
+    public static HttpResponse forbidden(String error) {
+        return new HttpResponse(
+            403,
+            "Forbidden",
+            new HashMap<>(),
+            "{\"error\":\"" + escapeJson(error) + "\"}"
+        );
+    }
+
     public static HttpResponse notFound(String error) {
         return new HttpResponse(
             404,
