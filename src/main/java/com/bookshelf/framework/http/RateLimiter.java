@@ -22,7 +22,10 @@ import java.util.function.LongSupplier;
 public class RateLimiter {
 
     private static final int CLEANUP_THRESHOLD = 10_000;
-    /** Hard cap on tracked clients; beyond it, new clients are refused (fail closed). */
+    /**
+     * Hard cap on tracked clients (memory bound). Beyond it, new clients are let through
+     * untracked (fail open): this limiter slows guessing, it is not an access control.
+     */
     static final int MAX_TRACKED_CLIENTS = 100_000;
 
     private final int maxRequests;
@@ -58,8 +61,9 @@ public class RateLimiter {
         if (windows.size() > CLEANUP_THRESHOLD) {
             windows.values().removeIf(w -> now - w.start >= windowNanos);
             if (windows.size() >= MAX_TRACKED_CLIENTS && !windows.containsKey(key)) {
-                return HttpResponse.tooManyRequests("too many attempts, try again later",
-                    Math.max(1, windowNanos / 1_000_000_000L));
+                // Memory guard only: let the request through untracked. Refusing would let
+                // anyone with enough addresses lock every new client (including the owner) out.
+                return null;
             }
         }
         Window w = windows.compute(key, (ip, existing) -> {

@@ -100,17 +100,19 @@ class RateLimiterTest {
     }
 
     @Test
-    void trackedClientsAreCappedFailingClosed() {
-        RateLimiter small = new RateLimiter(1000, 60_000, Set.of("/auth/login"), nanos::get);
+    void fullTableFailsOpenSoAttackersCannotLockEveryoneOut() {
+        RateLimiter small = new RateLimiter(1, 60_000, Set.of("/auth/login"), nanos::get);
         for (int i = 0; i < RateLimiter.MAX_TRACKED_CLIENTS; i++) {
-            assertNull(small.check("10." + (i >> 16) + "." + ((i >> 8) & 255) + "." + (i & 255), post("/auth/login")));
+            small.check("10." + (i >> 16) + "." + ((i >> 8) & 255) + "." + (i & 255), post("/auth/login"));
         }
-        assertNull(small.check("10.0.0.0", post("/auth/login")), "known clients keep working");
-        HttpResponse refused = small.check("192.168.0.1", post("/auth/login"));
-        assertNotNull(refused, "a new client beyond the cap is refused");
-        assertEquals(429, refused.getStatusCode());
-
-        advanceMs(60_000); // expired windows are evicted, freeing room
+        // Table is full of attacker addresses: a new client (the owner) must still get in.
         assertNull(small.check("192.168.0.1", post("/auth/login")));
+        assertNull(small.check("192.168.0.1", post("/auth/login")), "untracked while the table is full");
+        // Clients already tracked are still limited.
+        assertEquals(429, small.check("10.0.0.0", post("/auth/login")).getStatusCode());
+
+        advanceMs(60_000); // expired windows are evicted; tracking resumes
+        assertNull(small.check("192.168.0.1", post("/auth/login")));
+        assertEquals(429, small.check("192.168.0.1", post("/auth/login")).getStatusCode());
     }
 }
