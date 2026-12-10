@@ -1969,10 +1969,11 @@ isbnInput.addEventListener("keydown", (e) => {
     e.preventDefault();
     addBook();
   }
-  // Clear error on typing
-  if (isbnError.hidden === false) {
-    isbnError.hidden = true;
-  }
+});
+// Clear the error once the user edits the ISBN. This listens to "input", not "keydown":
+// clearing on keydown also fired for Enter and hid the error addBook() had just shown.
+isbnInput.addEventListener("input", () => {
+  isbnError.hidden = true;
 });
 
 // Search bar — debounced to avoid re-rendering on every keystroke
@@ -2169,6 +2170,7 @@ document.addEventListener("keydown", (e) => {
     if (!shelfModal.hidden) closeShelfModal();
     else if (!scannerModal.hidden) closeScanner();
     else if (!editModal.hidden) closeEditModal();
+    else if (!document.getElementById("stats-panel").hidden) toggleStats();
   }
 });
 
@@ -2578,13 +2580,15 @@ const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #im
 (function setupAuth() {
   const logoutBtn = document.getElementById("logout-btn");
   const loginBtn = document.getElementById("login-btn");
+  // Always ask the server: a username left in localStorage from normal mode must not
+  // hide dev mode (it used to show "Logout" and no badge).
+  enableDevModeIfAuthDisabled(loginBtn, logoutBtn);
   if (!isAuthenticated()) {
     // Hide write controls for unauthenticated users
     document.querySelectorAll(WRITE_CONTROLS).forEach(
       el => el.style.display = "none"
     );
     if (loginBtn) loginBtn.style.display = "";
-    enableDevModeIfAuthDisabled(loginBtn);
   } else {
     if (logoutBtn) {
       logoutBtn.style.display = "";
@@ -2603,7 +2607,7 @@ const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #im
 
 // Local dev mode (server started with AUTH_DISABLED=true): no login needed, so show
 // everything a logged-in user would see and mark the page clearly as dev mode.
-async function enableDevModeIfAuthDisabled(loginBtn) {
+async function enableDevModeIfAuthDisabled(loginBtn, logoutBtn) {
   try {
     const config = await fetch(API + "/auth/config").then((r) => r.json());
     if (config.authRequired !== false) return;
@@ -2612,6 +2616,8 @@ async function enableDevModeIfAuthDisabled(loginBtn) {
   }
   document.querySelectorAll(WRITE_CONTROLS).forEach((el) => (el.style.display = ""));
   if (loginBtn) loginBtn.style.display = "none";
+  if (logoutBtn) logoutBtn.style.display = "none"; // nothing to log out of
+  localStorage.removeItem("username"); // stale hint from normal mode
   const badge = document.createElement("span");
   badge.className = "logout-btn dev-mode-badge";
   badge.textContent = "Dev mode";

@@ -691,6 +691,12 @@ body {
     color: var(--gold);
 }
 
+/* The hidden attribute must always win over component display rules (e.g. display: flex
+   below), otherwise elements toggled with el.hidden = true stay visible. */
+[hidden] {
+    display: none !important;
+}
+
 .active-tag-filter {
     display: flex;
     align-items: center;
