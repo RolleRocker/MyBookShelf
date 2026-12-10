@@ -130,6 +130,23 @@ public class HttpResponse {
         );
     }
 
+    public static HttpResponse tooManyRequests(String error, long retryAfterSeconds) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Retry-After", Long.toString(retryAfterSeconds));
+        return new HttpResponse(429, "Too Many Requests", headers,
+            "{\"error\":\"" + escapeJson(error) + "\"}");
+    }
+
+    public static HttpResponse serviceUnavailable(String error) {
+        return new HttpResponse(503, "Service Unavailable", new HashMap<>(),
+            "{\"error\":\"" + escapeJson(error) + "\"}");
+    }
+
+    public static HttpResponse requestTimeout(String error) {
+        return new HttpResponse(408, "Request Timeout", new HashMap<>(),
+            "{\"error\":\"" + escapeJson(error) + "\"}");
+    }
+
     public static HttpResponse conflict(String error) {
         return new HttpResponse(
             409,

@@ -134,13 +134,13 @@ public class AuthController {
             return HttpResponse.badRequest("username and password are required");
         }
 
-        var userOpt = userRepository.findByUsername(username);
-        if (userOpt.isEmpty()) {
-            return HttpResponse.unauthorized("invalid username or password");
-        }
-
-        User user = userOpt.get();
-        if (!PasswordUtil.verifyPassword(password, user.getSalt(), user.getPasswordHash())) {
+        // Always run the (slow) hash, even for unknown users and Google-only accounts without a
+        // password, so the response time and status don't reveal whether a username exists.
+        User user = userRepository.findByUsername(username).orElse(null);
+        boolean passwordOk = PasswordUtil.verifyPassword(password,
+            user == null ? null : user.getSalt(),
+            user == null ? null : user.getPasswordHash());
+        if (user == null || !passwordOk) {
             return HttpResponse.unauthorized("invalid username or password");
         }
 

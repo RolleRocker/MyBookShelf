@@ -121,6 +121,38 @@ public class AuthMiddlewareTest {
 
     // --- Cover images (loaded by <img> tags, which can't send a token) ---
 
+    // --- Deny by default for GET ---
+
+    @Test
+    void unknownGetRoutesAreProtectedByDefault() {
+        AuthMiddleware mw = App.createAuthMiddleware(jwtUtil, null);
+        for (String path : new String[] {"/stats", "/admin", "/api/users", "/users", "/health/details",
+                "/auth/config/extra", "/export", "/v2/books"}) {
+            assertFalse(mw.isPublicRoute("GET", path), path);
+            assertFalse(allowed(mw, "GET", path, null), path);
+            assertTrue(allowed(mw, "GET", path, "Bearer " + jwtUtil.createToken(UUID.randomUUID(), "u")), path);
+        }
+    }
+
+    @Test
+    void frontendAssetsArePublic() {
+        AuthMiddleware mw = App.createAuthMiddleware(jwtUtil, null);
+        for (String path : new String[] {"/", "/index.html", "/login.html", "/login.js", "/app.js",
+                "/style.css", "/lib/zbar-wasm.js", "/favicon.ico", "/lib/zbar.min.js"}) {
+            assertTrue(mw.isPublicRoute("GET", path), path);
+        }
+    }
+
+    @Test
+    void assetLookalikesAreNotPublic() {
+        AuthMiddleware mw = App.createAuthMiddleware(jwtUtil, null);
+        for (String path : new String[] {"/.env", "/../app.js", "/lib/../app.js", "/lib/.hidden.js", "/app.",
+                "/app", "/lib/", "//app.js", "/app.js/", "/books/export.csv", "/shelves/x.json",
+                "/mcp.js", "/auth.html", "/goals/2026.json"}) {
+            assertFalse(mw.isPublicRoute("GET", path), path);
+        }
+    }
+
     @Test
     void coverImagesArePublic() {
         AuthMiddleware mw = App.createAuthMiddleware(jwtUtil, null);

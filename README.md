@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **392 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **415 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -87,7 +87,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 392 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 415 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -258,12 +258,15 @@ src/test/java/com/bookshelf/
 ├── GoalApiTest.java            # 17 tests — reading goal CRUD, progress, validation, year boundaries
 ├── AuthApiTest.java            # 20 tests — register, login, JWT auth, protected endpoints, input boundaries
 ├── GoogleAuthApiTest.java      # 11 tests — Google OAuth with test RSA key pair
-├── AuthMiddlewareTest.java     # 13 tests — public routes, MCP API key scoping, public cover images
+├── AuthMiddlewareTest.java     # 16 tests — deny-by-default routes, static assets, MCP API key scoping, public cover images
+├── LoginSecurityTest.java      #  8 tests — Google-only login 401, no username timing leak, auth rate limit
 ├── FrontendAuthTest.java       #  4 tests — every app.js fetch() to the API sends the token
 ├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
 ├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
 ├── DevModeTest.java            # 16 tests — AUTH_DISABLED: no login, loopback-only binding, DNS rebinding/CSRF guard
 ├── framework/http/LocalOnlyGuardTest.java # 4 tests — Host/Origin checks for dev mode
+├── framework/http/RateLimiterTest.java    # 6 tests — per-IP fixed window, Retry-After
+├── framework/http/HttpServerLimitsTest.java # 6 tests — slowloris: worker starvation, per-IP cap, read deadline
 ├── JwtUtilTest.java            #  8 tests — JWT roundtrip, tampered tokens, alg:none bypass
 ├── PasswordUtilTest.java       #  4 tests — hash roundtrip, salt uniqueness
 └── OpenLibraryTest.java        # 11 integration tests — live Open Library API (excluded from default run)

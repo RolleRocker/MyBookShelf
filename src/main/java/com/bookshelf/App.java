@@ -24,6 +24,7 @@ import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
 import com.bookshelf.framework.http.LocalOnlyGuard;
+import com.bookshelf.framework.http.RateLimiter;
 import com.bookshelf.framework.http.Router;
 import com.bookshelf.framework.http.StaticFileHandler;
 import java.net.InetAddress;
@@ -131,7 +132,8 @@ public class App {
             }
         }
         HttpServer server = new HttpServer(port, router, authMiddleware, bindAddress,
-            authDisabled ? new LocalOnlyGuard() : null);
+            authDisabled ? new LocalOnlyGuard() : null)
+            .withRateLimiter(createAuthRateLimiter());
         server.start();
         logger.info("Bookshelf server started on port {}", port);
 
@@ -192,6 +194,15 @@ public class App {
             mcpApiKey == null ? Map.of() : Map.of("/mcp", mcpApiKey),
             Set.of(PUBLIC_COVER_PATH)
         );
+    }
+
+    /** Login, registration and Google sign-in: 10 attempts per minute per client IP. */
+    static final int AUTH_RATE_LIMIT = 10;
+    static final long AUTH_RATE_WINDOW_MS = 60_000;
+
+    public static RateLimiter createAuthRateLimiter() {
+        return new RateLimiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_MS,
+            Set.of("/auth/login", "/auth/register", "/auth/google"));
     }
 
     /**

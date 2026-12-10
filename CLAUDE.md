@@ -138,7 +138,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-fi
 
 ### Error Responses
 
-All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed), `404` (not found), `405` (bad method), `409` (duplicate).
+All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed), `404` (not found), `405` (bad method), `408` (request read deadline), `409` (duplicate), `429` (auth rate limit, with `Retry-After`), `503` (too many connections).
 
 ## Key Design Decisions
 
@@ -151,10 +151,10 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 - **Duplicate ISBNs allowed** — `findByIsbn` returns the oldest
 - **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
-- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Public routes: `GET /health`, `GET /auth/config`, static files, `GET /books/{uuid}/cover` (`<img>` can't send a token), `POST /auth/{register,login,google}`. Frontend: every API `fetch` must pass `headers: tokenHeaders()` (GET) or `authHeaders()` — enforced by `FrontendAuthTest`. Everything else (incl. `POST /mcp`) needs a JWT; `POST /mcp` also accepts `MCP_API_KEY` (exact path only). Route config lives in `App.createAuthMiddleware` — tests use it too. Tokens expire after 24h. Password: 8-128 chars
+- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation (prevents `alg:none` bypass). PBKDF2 passwords (310k iterations, 16-byte salt). Constant-time comparison via `MessageDigest.isEqual()` for both signatures and password hashes. JWT payload built via Gson to prevent JSON injection. Deny by default: public routes are only `GET /health`, `GET /auth/config`, static assets (`/` or a path whose last segment has a file extension, outside the API prefixes — `AuthMiddleware.isStaticAssetPath`), `GET /books/{uuid}/cover` (`<img>` can't send a token), `POST /auth/{register,login,google}`. A new GET route is protected unless added to `createAuthMiddleware`. Login always runs PBKDF2 (dummy salt for unknown users and Google-only accounts) so timing doesn't reveal usernames, and Google-only accounts get 401, not 500. `POST /auth/{login,register,google}` is rate-limited to 10/min per client IP (`App.createAuthRateLimiter`, TCP peer address — `X-Forwarded-For` is ignored). Frontend: every API `fetch` must pass `headers: tokenHeaders()` (GET) or `authHeaders()` — enforced by `FrontendAuthTest`. Everything else (incl. `POST /mcp`) needs a JWT; `POST /mcp` also accepts `MCP_API_KEY` (exact path only). Route config lives in `App.createAuthMiddleware` — tests use it too. Tokens expire after 24h. Password: 8-128 chars
 - **Google OAuth** — GIS credential flow. Backend verifies RS256 ID tokens using Google JWKS public keys (cached, volatile immutable Map for atomic refresh). Google-only users have null password/salt
 - **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
-- **HTTP hardening** — security headers (X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy). CSP (`ResponseWriter.CONTENT_SECURITY_POLICY`) forbids inline scripts and inline `on*=` handlers — put JS in `static/*.js` and use `addEventListener`; `ContentSecurityPolicyTest` scans static files for violations. Request parser rejects Transfer-Encoding (prevents smuggling), conflicting Content-Length, unsupported HTTP versions, URIs > 8KB. CRLF sanitization on status text and headers. SSRF allowlist for image downloads (covers.openlibrary.org, books.google.com, *.us.archive.org)
+- **HTTP hardening** — security headers (X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy). CSP (`ResponseWriter.CONTENT_SECURITY_POLICY`) forbids inline scripts and inline `on*=` handlers — put JS in `static/*.js` and use `addEventListener`; `ContentSecurityPolicyTest` scans static files for violations. Request parser rejects Transfer-Encoding (prevents smuggling), conflicting Content-Length, unsupported HTTP versions, URIs > 8KB. CRLF sanitization on status text and headers. Slowloris: 64 worker threads, max 16 concurrent connections per client IP (extra get 503), and a 30 s deadline for reading the *whole* request (`DeadlineInputStream`; 408), not just per read. SSRF allowlist for image downloads (covers.openlibrary.org, books.google.com, *.us.archive.org)
 - **Logging** — SLF4J 2.0.17 + Logback 1.5.32. `RequestLogger`: INFO (2xx/3xx), WARN (4xx), ERROR (5xx). All controllers use SLF4J
 - **DB schema** — `NULL` allowed for `title`/`author` to support ISBN-only creation. Migrations use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` (safe to re-run). DB uses `snake_case`, Java uses `camelCase`
 
@@ -182,7 +182,7 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 
 ## Testing
 
-Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 392 tests total:
+Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 415 tests total:
 
 - **`BookApiTest`** (141) — CRUD, filtering, search, sorting, ratings, dates, reviews, validation, covers, pagination, stats, CSV, header limits, field length limits, formula injection, HTTP parsing edge cases
 - **`BookMetadataTest`** (43) — `deriveGenre()`, Google Books parsing, `mergeMetadata()`
@@ -191,7 +191,10 @@ Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new
 - **`GoalApiTest`** (17) — goal CRUD, progress, validation, year boundary tests
 - **`AuthApiTest`** (20) — register, login, token validation, protected endpoints, input boundary tests
 - **`GoogleAuthApiTest`** (11) — Google OAuth with test RSA keys
-- **`AuthMiddlewareTest`** (13) — public route config, MCP API key scoped to `/mcp`, public cover images
+- **`AuthMiddlewareTest`** (16) — public route config, deny-by-default GET, static asset matching, MCP API key scoped to `/mcp`, public cover images
+- **`LoginSecurityTest`** (8) — Google-only password login → 401, constant-cost login (no username enumeration), auth rate limit over HTTP
+- **`RateLimiterTest`** (6) — fixed window per IP, Retry-After, reset, path scoping
+- **`HttpServerLimitsTest`** (6) — slowloris: idle connections don't starve workers, per-IP cap, total read deadline (raw sockets)
 - **`FrontendAuthTest`** (4) — static scan: every `app.js` `fetch()` to a protected API path passes headers
 - **`RegistrationTest`** (10) — closed registration, first-user bootstrap, Google sign-up gating
 - **`ContentSecurityPolicyTest`** (12) — CSP vs. static files: no inline scripts/handlers, WASM + GIS allowed

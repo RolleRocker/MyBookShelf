@@ -101,6 +101,24 @@ public class AuthMiddleware {
         return MessageDigest.isEqual(expected, presented);
     }
 
+    /**
+     * Matches frontend asset paths: {@code /} or a path whose last segment has a file
+     * extension, e.g. {@code /app.js}, {@code /lib/zbar-wasm.js}. Segments may not start
+     * with '.', so {@code ..} and dotfiles never match.
+     */
+    private static final Pattern STATIC_ASSET_PATH =
+        Pattern.compile("/|(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*/[A-Za-z0-9_-][A-Za-z0-9._-]*\\.[A-Za-z0-9]+");
+
+    static boolean isStaticAssetPath(String path) {
+        return STATIC_ASSET_PATH.matcher(path).matches();
+    }
+
+    /**
+     * Deny by default. A GET is public only if it is listed in {@code publicGetPaths}, matches a
+     * {@code publicGetPatterns} entry, or looks like a static asset outside the protected API
+     * prefixes. A newly added GET route (e.g. {@code /stats}) is therefore protected unless it is
+     * explicitly made public.
+     */
     public boolean isPublicRoute(String method, String path) {
         if ("GET".equalsIgnoreCase(method)) {
             if (publicGetPaths.contains(path)) return true;
@@ -110,7 +128,7 @@ public class AuthMiddleware {
             for (String prefix : protectedGetPrefixes) {
                 if (path.startsWith(prefix)) return false;
             }
-            return true;
+            return isStaticAssetPath(path);
         }
         if ("POST".equalsIgnoreCase(method)) {
             return publicPostPaths.contains(path);

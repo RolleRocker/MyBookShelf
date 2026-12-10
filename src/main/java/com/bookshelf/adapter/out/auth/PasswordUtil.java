@@ -32,7 +32,19 @@ public class PasswordUtil {
         }
     }
 
+    /** Used when there is no real salt, so a failed check costs the same as a real one. */
+    private static final String DUMMY_SALT = generateSalt();
+
+    /**
+     * Constant-cost check. If {@code salt} or {@code expectedHash} is null (unknown user, or a
+     * Google-only account with no password), a full hash is still computed against a dummy salt
+     * and {@code false} is returned, so response time doesn't reveal which usernames exist.
+     */
     public static boolean verifyPassword(String password, String salt, String expectedHash) {
+        if (salt == null || expectedHash == null) {
+            hashPassword(password, DUMMY_SALT);
+            return false;
+        }
         String actualHash = hashPassword(password, salt);
         return MessageDigest.isEqual(
             actualHash.getBytes(StandardCharsets.UTF_8),

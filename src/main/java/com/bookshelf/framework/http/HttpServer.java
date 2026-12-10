@@ -6,9 +6,14 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class HttpServer {
 
@@ -22,6 +27,10 @@ public class HttpServer {
     private volatile ServerSocket serverSocket;
     private volatile ExecutorService threadPool;
     private volatile boolean running;
+    private volatile RateLimiter rateLimiter;
+    private volatile int maxConnectionsPerIp = DEFAULT_MAX_CONNECTIONS_PER_IP;
+    private volatile long requestReadDeadlineMs = DEFAULT_REQUEST_READ_DEADLINE_MS;
+    private final ConcurrentHashMap<String, AtomicInteger> connectionsPerIp = new ConcurrentHashMap<>();
 
     public HttpServer(int port, Router router) {
         this(port, router, null);
@@ -52,16 +61,35 @@ public class HttpServer {
         this.bindAddress = bindAddress;
     }
 
+    /** Per-IP limit checked before auth on every request (e.g. login brute force). Call before start(). */
+    public HttpServer withRateLimiter(RateLimiter rateLimiter) {
+        this.rateLimiter = rateLimiter;
+        return this;
+    }
+
+    /**
+     * Slowloris protection. Call before start().
+     *
+     * @param maxConnectionsPerIp concurrent connections one client IP may hold; extra ones get 503
+     * @param requestReadDeadlineMs total time allowed to receive a whole request (headers + body)
+     */
+    public HttpServer withConnectionLimits(int maxConnectionsPerIp, long requestReadDeadlineMs) {
+        this.maxConnectionsPerIp = maxConnectionsPerIp;
+        this.requestReadDeadlineMs = requestReadDeadlineMs;
+        return this;
+    }
+
     public void start() throws IOException {
         serverSocket = new ServerSocket(port, SOCKET_BACKLOG, bindAddress);
-        threadPool = Executors.newFixedThreadPool(THREAD_POOL_SIZE);
+        threadPool = new ThreadPoolExecutor(WORKER_THREADS, WORKER_THREADS, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(WORK_QUEUE_SIZE));
         running = true;
 
         Thread acceptThread = new Thread(() -> {
             while (running) {
                 try {
                     Socket clientSocket = serverSocket.accept();
-                    threadPool.submit(() -> handleConnection(clientSocket));
+                    dispatch(clientSocket);
                 } catch (IOException e) {
                     if (running) {
                         logger.warn("Error accepting connection: {}", e.getMessage());
@@ -73,19 +101,82 @@ public class HttpServer {
         acceptThread.start();
     }
 
-    private static final int THREAD_POOL_SIZE = 10;
+    // Each connection holds a worker while its request is read, so the pool is sized well above
+    // what a single browser uses (~6 connections); idle/slow clients are bounded by the
+    // per-IP cap and the read deadline rather than by the pool size.
+    private static final int WORKER_THREADS = 64;
+    private static final int WORK_QUEUE_SIZE = 128;
     private static final int SOCKET_BACKLOG = 50; // java.net.ServerSocket default
-    private static final int READ_TIMEOUT_MS = 30_000;
+    static final int DEFAULT_MAX_CONNECTIONS_PER_IP = 16;
+    static final long DEFAULT_REQUEST_READ_DEADLINE_MS = 30_000;
+    private static final int REJECT_WRITE_TIMEOUT_MS = 1_000;
 
-    private void handleConnection(Socket socket) {
+    /** Runs on the accept thread: enforce the per-IP cap, then hand the socket to a worker. */
+    private void dispatch(Socket socket) {
+        String clientIp = socket.getInetAddress().getHostAddress();
+        AtomicInteger count = connectionsPerIp.computeIfAbsent(clientIp, ip -> new AtomicInteger());
+        if (count.incrementAndGet() > maxConnectionsPerIp) {
+            releaseConnection(clientIp, count);
+            logger.warn("Rejecting connection from {}: more than {} concurrent connections", clientIp, maxConnectionsPerIp);
+            reject(socket, HttpResponse.serviceUnavailable("too many connections"));
+            return;
+        }
+        try {
+            threadPool.execute(() -> {
+                try {
+                    handleConnection(socket, clientIp);
+                } finally {
+                    releaseConnection(clientIp, count);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            releaseConnection(clientIp, count);
+            logger.warn("Rejecting connection from {}: server busy", clientIp);
+            reject(socket, HttpResponse.serviceUnavailable("server busy"));
+        }
+    }
+
+    private void releaseConnection(String clientIp, AtomicInteger count) {
+        if (count.decrementAndGet() <= 0) {
+            connectionsPerIp.remove(clientIp, count);
+        }
+    }
+
+    private static void reject(Socket socket, HttpResponse response) {
+        try {
+            socket.setSoTimeout(REJECT_WRITE_TIMEOUT_MS);
+            ResponseWriter.write(socket.getOutputStream(), response);
+            socket.shutdownOutput();
+        } catch (IOException ignored) {
+        } finally {
+            try { socket.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    /** Number of client IPs currently holding at least one connection (for tests). */
+    int trackedClientCount() {
+        return connectionsPerIp.size();
+    }
+
+    private void handleConnection(Socket socket, String clientIp) {
         HttpRequest request = null;
         HttpResponse response = null;
         long startTime = System.nanoTime();
-        String clientIp = socket.getInetAddress().getHostAddress();
         try {
-            socket.setSoTimeout(READ_TIMEOUT_MS);
-            InputStream buffered = new BufferedInputStream(socket.getInputStream());
+            InputStream buffered = new BufferedInputStream(
+                new DeadlineInputStream(socket.getInputStream(), socket, requestReadDeadlineMs));
             request = RequestParser.parse(buffered);
+
+            RateLimiter limiter = rateLimiter;
+            if (limiter != null) {
+                HttpResponse limited = limiter.check(clientIp, request);
+                if (limited != null) {
+                    response = limited;
+                    ResponseWriter.write(socket.getOutputStream(), response);
+                    socket.shutdownOutput();
+                    return;
+                }
+            }
 
             // Dev-mode guard (DNS rebinding / CSRF) when running without auth
             if (localOnlyGuard != null) {
@@ -112,6 +203,12 @@ public class HttpServer {
             response = router.route(request);
             ResponseWriter.write(socket.getOutputStream(), response);
             socket.shutdownOutput();
+        } catch (SocketTimeoutException e) {
+            response = HttpResponse.requestTimeout("Request timeout");
+            try {
+                ResponseWriter.write(socket.getOutputStream(), response);
+                socket.shutdownOutput();
+            } catch (IOException ignored) {}
         } catch (RequestTooLargeException e) {
             response = HttpResponse.payloadTooLarge("Request body too large");
             try {
