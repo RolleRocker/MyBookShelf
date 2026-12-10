@@ -22,6 +22,7 @@ let currentPage = 1;
 let pageSize = 20;
 let totalPages = 1;
 const pollingTimers = new Map();
+const pendingDeletes = new Map(); // bookId -> timer; hidden from view until committed
 let allShelves = [];
 let activeShelfId = null;
 let activeShelfData = null;
@@ -156,19 +157,38 @@ async function apiDelete(path) {
 
 // ---- Toast Notifications ----
 
-function showToast(message, type = "success") {
+/**
+ * @param action optional { label, onClick, duration } — adds a button (e.g. "Undo") to the toast
+ */
+function showToast(message, type = "success", action = null) {
   const toast = document.createElement("div");
   toast.className = `toast ${type}`;
-  toast.textContent = message;
-  toastContainer.appendChild(toast);
+  const text = document.createElement("span");
+  text.textContent = message;
+  toast.appendChild(text);
 
-  setTimeout(() => {
+  const dismiss = () => {
+    if (!toast.parentNode || toast.classList.contains("toast-out")) return;
     toast.classList.add("toast-out");
     toast.addEventListener("animationend", () => toast.remove());
     setTimeout(() => {
       if (toast.parentNode) toast.remove();
     }, 500);
-  }, 4500);
+  };
+
+  if (action) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "toast-action";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => {
+      action.onClick();
+      dismiss();
+    });
+    toast.appendChild(btn);
+  }
+  toastContainer.appendChild(toast);
+  setTimeout(dismiss, action?.duration || 4500);
 }
 
 // ---- Status Helpers ----
@@ -248,6 +268,7 @@ function createBookCard(book) {
                     <line x1="8" y1="14" x2="20" y2="14" stroke="currentColor" stroke-width="1" opacity="0.3"/>
                     <line x1="8" y1="18" x2="22" y2="18" stroke="currentColor" stroke-width="1" opacity="0.2"/>
                 </svg>
+                ${isLoading ? "" : `<span class="cover-placeholder-title">${escapeHtml(titleText)}</span>`}
             </div>
         </div>
         <div class="book-info">
@@ -360,7 +381,7 @@ function getSortedBooks(books) {
 }
 
 function getFilteredBooks() {
-  let books = allBooks;
+  let books = allBooks.filter((b) => !pendingDeletes.has(b.id));
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
     books = books.filter(
@@ -424,9 +445,14 @@ function updatePaginationNav() {
 
 // ---- Render All Books ----
 
+let lastRenderedBooks = [];
+
 function renderBooks(books) {
+  books = books.filter((b) => !pendingDeletes.has(b.id));
+  lastRenderedBooks = books;
   updateSubjectFilterChip();
   bookGrid.innerHTML = "";
+  bookGrid.classList.toggle("grouped", groupByAuthor);
   if (books.length === 0) {
     emptyState.hidden = false;
   } else {
@@ -446,6 +472,36 @@ function normalizeAuthor(author) {
   return author.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+/**
+ * Sort key that orders authors by surname: "Erich Gamma" -> "gamma erich",
+ * "Gamma, Erich" -> "gamma erich", "Erich Gamma, Richard Helm" -> first author's surname,
+ * "Martin Luther King Jr." -> "king martin luther".
+ */
+function authorSortKey(name) {
+  const n = (name || "").trim().replace(/\s+/g, " ");
+  let first = n;
+  const comma = n.indexOf(",");
+  if (comma > 0) {
+    const before = n.slice(0, comma).trim();
+    const after = n.slice(comma + 1).trim();
+    if (!before.includes(" ") && after && !/^(jr|sr|ii|iii|iv)\.?$/i.test(after)) {
+      return `${before} ${after}`.toLowerCase(); // already "Surname, Given"
+    }
+    first = before; // several authors: sort by the first one
+  }
+  first = first.split(/\s+(?:and|&)\s+/i)[0];
+  const parts = first.split(" ");
+  let surname = parts.pop();
+  if (parts.length && /^(jr|sr|ii|iii|iv)\.?$/i.test(surname)) surname = parts.pop();
+  return `${surname} ${parts.join(" ")} ${n}`.toLowerCase();
+}
+
+/** Number of columns the book grid currently lays out. */
+function gridColumnCount() {
+  const cols = getComputedStyle(bookGrid).gridTemplateColumns.split(" ").filter(Boolean);
+  return Math.max(1, cols.length);
+}
+
 function renderBooksGrouped(books) {
   const groups = new Map();
   const displayNames = new Map(); // normalized key -> best display name
@@ -462,8 +518,12 @@ function renderBooksGrouped(books) {
   const sortedKeys = [...groups.keys()].sort((a, b) => {
     if (a === "_unknown") return 1;
     if (b === "_unknown") return -1;
-    return a.localeCompare(b, undefined, { sensitivity: "base" });
+    return authorSortKey(displayNames.get(a)).localeCompare(
+      authorSortKey(displayNames.get(b)), undefined, { sensitivity: "base" });
   });
+  // Each author section spans as many columns as it has books (up to the full row), so
+  // authors with one or two books sit side by side instead of each taking a whole row.
+  const columns = gridColumnCount();
 
   sortedKeys.forEach((key) => {
     const authorBooks = groups.get(key);
@@ -474,20 +534,40 @@ function renderBooksGrouped(books) {
       }),
     );
 
-    const section = document.createElement("div");
+    const span = Math.min(authorBooks.length, columns);
+    const section = document.createElement("section");
     section.className = "author-section";
+    section.style.gridColumn = `span ${span}`;
     section.innerHTML = `<h3 class="author-heading">${escapeHtml(displayName)} <span class="author-count">${authorBooks.length}</span></h3>`;
-    bookGrid.appendChild(section);
-
+    const sectionGrid = document.createElement("div");
+    sectionGrid.className = "author-books";
+    sectionGrid.style.gridTemplateColumns = `repeat(${span}, minmax(0, 1fr))`;
     authorBooks.forEach((book) => {
-      bookGrid.appendChild(createBookCard(book));
+      sectionGrid.appendChild(createBookCard(book));
     });
+    section.appendChild(sectionGrid);
+    bookGrid.appendChild(section);
   });
 }
+
+let lastGroupedColumns = 0;
+let groupResizeTimer;
+window.addEventListener("resize", () => {
+  if (!groupByAuthor) return;
+  clearTimeout(groupResizeTimer);
+  groupResizeTimer = setTimeout(() => {
+    const cols = gridColumnCount();
+    if (cols !== lastGroupedColumns) {
+      lastGroupedColumns = cols;
+      renderBooks(lastRenderedBooks);
+    }
+  }, 150);
+});
 
 // ---- Update Counts ----
 
 function updateCounts(books) {
+  books = books.filter((b) => !pendingDeletes.has(b.id));
   document.getElementById("count-all").textContent = books.length;
   document.getElementById("count-want").textContent = books.filter(
     (b) => b.readStatus === "WANT_TO_READ",
@@ -510,11 +590,11 @@ async function loadBooks() {
     const books = await apiGet("/books");
     allBooks = books;
     if (activeShelfId) {
-      await loadShelfBooks(activeShelfId);
+      await loadShelfBooks(activeShelfId); // also updates the counts for the shelf
     } else {
       renderFilteredBooks();
+      updateCounts(books);
     }
-    updateCounts(books);
     loadShelves();
   } catch (e) {
     showToast("Failed to load books", "error");
@@ -735,23 +815,59 @@ async function submitEdit(e) {
 
 // ---- Delete ----
 
-async function deleteBook(bookId) {
-  const book = allBooks.find((b) => b.id === bookId);
-  const name = book?.title || "this book";
-  if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+// Deleting hides the book at once and offers "Undo"; the DELETE request is only sent
+// when the undo window ends (or the page is closed), so a mis-click costs nothing.
+const UNDO_DELETE_MS = 6000;
 
+function deleteBook(bookId) {
+  if (pendingDeletes.has(bookId)) return;
+  const book = allBooks.find((b) => b.id === bookId);
+  const name = book?.title || "Book";
+  pendingDeletes.set(bookId, setTimeout(() => commitDelete(bookId), UNDO_DELETE_MS));
+  refreshCurrentView();
+  showToast(`Deleted "${name}"`, "success", {
+    label: "Undo",
+    onClick: () => undoDelete(bookId),
+    duration: UNDO_DELETE_MS,
+  });
+}
+
+function undoDelete(bookId) {
+  if (!pendingDeletes.has(bookId)) return;
+  clearTimeout(pendingDeletes.get(bookId));
+  pendingDeletes.delete(bookId);
+  refreshCurrentView();
+}
+
+async function commitDelete(bookId) {
+  if (!pendingDeletes.has(bookId)) return;
   try {
     await apiDelete(`/books/${bookId}`);
-    showToast("Book deleted");
-    // Stop any polling
     if (pollingTimers.has(bookId)) {
       clearInterval(pollingTimers.get(bookId));
       pollingTimers.delete(bookId);
     }
-    await loadBooks();
-    loadCurrentGoal();
   } catch (e) {
     showToast("Failed to delete", "error");
+  }
+  pendingDeletes.delete(bookId);
+  await loadBooks();
+  loadCurrentGoal();
+}
+
+// Closing the page during the undo window still deletes, as the user asked
+window.addEventListener("pagehide", () => {
+  for (const bookId of pendingDeletes.keys()) {
+    fetch(API + `/books/${bookId}`, { method: "DELETE", keepalive: true });
+  }
+});
+
+function refreshCurrentView() {
+  if (activeShelfId) {
+    renderShelfView();
+  } else {
+    renderFilteredBooks();
+    updateCounts(allBooks);
   }
 }
 
@@ -763,7 +879,7 @@ function setFilter(status) {
   filterTabs.forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.status === status);
   });
-  renderFilteredBooks();
+  refreshCurrentView();
 }
 
 // ---- ISBN Scanner (zbar-wasm) ----
@@ -1370,8 +1486,12 @@ function renderShelfCard(shelf) {
   // Fallback for missing covers (attached here: the CSP blocks inline onerror attributes)
   card.querySelectorAll(".collage-img").forEach((img) => {
     img.addEventListener("error", () => {
-      img.style.background = sanitizeColor(shelf.color);
-      img.removeAttribute("src");
+      // Swap in the same tile used for empty slots; a src-less <img> still shows
+      // the browser's broken-image icon.
+      const tile = document.createElement("div");
+      tile.className = "collage-empty";
+      tile.style.background = sanitizeColor(shelf.color);
+      img.replaceWith(tile);
     }, { once: true });
   });
 
@@ -1411,9 +1531,23 @@ async function selectShelf(shelfId) {
 // Load and render books for a specific shelf
 async function loadShelfBooks(shelfId) {
   try {
-    const data = await apiGet(`/shelves/${shelfId}`);
-    activeShelfData = data;
-    const books = data.books || [];
+    activeShelfData = await apiGet(`/shelves/${shelfId}`);
+    renderShelfView();
+  } catch (e) {
+    showToast("Failed to load shelf", "error");
+  }
+}
+
+// Render the open shelf from its cached data, applying the current filters, search and sort.
+// Filter/sort/group changes call this instead of renderFilteredBooks(), which would show
+// the whole library and silently leave the shelf.
+function renderShelfView() {
+  const data = activeShelfData;
+  if (!data) return;
+  {
+    const books = (data.books || []).filter((b) => !pendingDeletes.has(b.id));
+    updateCounts(books); // tab counts describe the shelf being viewed
+    renderViewHeading(books.length);
     // Apply current filters/search on top of shelf books
     let filtered = books;
     if (searchQuery) {
@@ -1433,10 +1567,11 @@ async function loadShelfBooks(shelfId) {
     if (currentFilter !== "all") {
       filtered = filtered.filter((b) => b.readStatus === currentFilter);
     }
-    renderBooks(filtered);
+    // Explicit sort choice wins; otherwise keep the shelf's own order
+    renderBooks(getSortedBooks(filtered));
+    const nav = document.getElementById("pagination-nav");
+    if (nav) nav.style.display = "none"; // shelves are shown unpaginated
     renderShelfStats(data.stats, data.notes, data.name, data.color);
-  } catch (e) {
-    showToast("Failed to load shelf", "error");
   }
 }
 
@@ -1450,7 +1585,27 @@ function clearShelfFilter() {
     .querySelectorAll(".shelf-card")
     .forEach((c) => c.classList.remove("active"));
   shelfStatsBar.hidden = true;
+  renderViewHeading(0);
+  updateCounts(allBooks);
   renderFilteredBooks();
+}
+
+// Heading above the grid naming the shelf being viewed (hidden for "All Books")
+function renderViewHeading(bookCount) {
+  const heading = document.getElementById("view-heading");
+  if (!activeShelfId || !activeShelfData) {
+    heading.hidden = true;
+    heading.innerHTML = "";
+    return;
+  }
+  const color = sanitizeColor(activeShelfData.color) || "var(--gold)";
+  heading.innerHTML = `
+    <span class="view-heading-dot" style="background:${color}"></span>
+    <h2 class="view-heading-name">${escapeHtml(activeShelfData.name || "Shelf")}</h2>
+    <span class="view-heading-count">${bookCount} book${bookCount !== 1 ? "s" : ""}</span>
+    <button type="button" class="view-heading-clear">Show all books</button>`;
+  heading.querySelector(".view-heading-clear").addEventListener("click", clearShelfFilter);
+  heading.hidden = false;
 }
 
 // Render shelf stats bar
@@ -1983,7 +2138,7 @@ searchInput.addEventListener("input", () => {
   searchDebounceTimer = setTimeout(() => {
     searchQuery = searchInput.value.trim();
     currentPage = 1;
-    renderFilteredBooks();
+    refreshCurrentView();
   }, 300);
 });
 
@@ -1996,15 +2151,16 @@ filterTabs.forEach((tab) => {
 groupToggle.addEventListener("click", () => {
   groupByAuthor = !groupByAuthor;
   groupToggle.classList.toggle("active", groupByAuthor);
+  lastGroupedColumns = gridColumnCount();
   currentPage = 1;
-  renderFilteredBooks();
+  refreshCurrentView();
 });
 
 // Sort select
 sortSelect.addEventListener("change", () => {
   currentSort = sortSelect.value;
   currentPage = 1;
-  renderFilteredBooks();
+  refreshCurrentView();
 });
 
 // Refresh Library
@@ -2057,7 +2213,7 @@ refreshBtn.addEventListener("click", async () => {
             }
           }
           allBooks = freshBooks;
-          updateCounts(freshBooks);
+          if (!activeShelfId) updateCounts(freshBooks);
         } catch (e) {
           /* ignore polling errors */
         }
@@ -2123,7 +2279,7 @@ bookGrid.addEventListener("click", (e) => {
       currentSubjectFilter = subject;
     }
     currentPage = 1;
-    renderFilteredBooks();
+    refreshCurrentView();
     return;
   }
 
@@ -2164,10 +2320,56 @@ editRating.addEventListener("click", (e) => {
   });
 });
 
-// Escape key closes modals
+// ---- Toolbar "More" menu ----
+// Positioned with position:fixed because the filter bar scrolls horizontally (overflow-x),
+// which would clip an absolutely positioned dropdown.
+const toolbarMenuBtn = document.getElementById("toolbar-menu-btn");
+const toolbarMenu = document.getElementById("toolbar-menu");
+
+function openToolbarMenu() {
+  const r = toolbarMenuBtn.getBoundingClientRect();
+  toolbarMenu.style.top = `${r.bottom + 6}px`;
+  toolbarMenu.style.right = `${Math.max(8, document.documentElement.clientWidth - r.right)}px`;
+  toolbarMenu.hidden = false;
+  toolbarMenuBtn.setAttribute("aria-expanded", "true");
+  toolbarMenu.querySelector(".toolbar-menu-item:not([style*='display: none'])")?.focus();
+}
+
+function closeToolbarMenu() {
+  if (toolbarMenu.hidden) return;
+  toolbarMenu.hidden = true;
+  toolbarMenuBtn.setAttribute("aria-expanded", "false");
+}
+
+toolbarMenuBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (toolbarMenu.hidden) openToolbarMenu();
+  else closeToolbarMenu();
+});
+toolbarMenu.addEventListener("click", (e) => {
+  if (e.target.closest(".toolbar-menu-item")) closeToolbarMenu();
+});
+document.addEventListener("click", (e) => {
+  if (!toolbarMenu.hidden && !toolbarMenu.contains(e.target)) closeToolbarMenu();
+});
+window.addEventListener("resize", closeToolbarMenu);
+document.querySelector(".filter-bar")?.addEventListener("scroll", closeToolbarMenu, true);
+toolbarMenu.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  const items = [...toolbarMenu.querySelectorAll(".toolbar-menu-item")].filter((el) => el.style.display !== "none");
+  const i = items.indexOf(document.activeElement);
+  const next = e.key === "ArrowDown" ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+  items[next]?.focus();
+});
+
+// Escape key closes menus and modals
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (!shelfModal.hidden) closeShelfModal();
+    if (!toolbarMenu.hidden) {
+      closeToolbarMenu();
+      toolbarMenuBtn.focus();
+    } else if (!shelfModal.hidden) closeShelfModal();
     else if (!scannerModal.hidden) closeScanner();
     else if (!editModal.hidden) closeEditModal();
     else if (!document.getElementById("stats-panel").hidden) toggleStats();
@@ -2178,7 +2380,7 @@ document.addEventListener("keydown", (e) => {
 document.getElementById("clear-tag-filter").addEventListener("click", () => {
   currentSubjectFilter = "";
   currentPage = 1;
-  renderFilteredBooks();
+  refreshCurrentView();
 });
 
 // ---- Shelf Event Listeners ----
@@ -2397,6 +2599,9 @@ async function toggleStats() {
   if (!panel) return;
   const isHidden = panel.hidden;
   panel.hidden = !isHidden;
+  const statsBtn = document.getElementById("stats-toggle");
+  statsBtn?.classList.toggle("active", isHidden);
+  statsBtn?.setAttribute("aria-pressed", String(isHidden));
   if (isHidden) {
     try {
       const data = await apiGet("/books/stats");
@@ -2575,7 +2780,7 @@ document.getElementById("next-page")?.addEventListener("click", () => {
 });
 
 // ---- Auth UI ----
-const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #import-btn, #refresh-btn";
+const WRITE_CONTROLS = "#add-btn, #new-shelf-btn, #scan-btn, #bulk-scan-btn, #import-btn, #refresh-library-btn";
 
 (function setupAuth() {
   const logoutBtn = document.getElementById("logout-btn");

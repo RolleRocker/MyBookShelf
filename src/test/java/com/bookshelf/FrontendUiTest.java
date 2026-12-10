@@ -128,6 +128,154 @@ public class FrontendUiTest {
         assertTrue(handler.contains("stats-panel") && handler.contains("toggleStats()"), handler);
     }
 
+    // --- Layout and flow (review items 5-13) ---
+
+    @Test
+    void statsPanelLivesInTheMainColumn() throws IOException {
+        String html = read("index.html");
+        int main = html.indexOf("<main class=\"shelf-container\">");
+        int stats = html.indexOf("id=\"stats-panel\"");
+        assertTrue(main >= 0 && stats > main, "stats panel must not push the sidebar down");
+    }
+
+    @Test
+    void secondaryActionsLiveInTheMoreMenu() throws IOException {
+        String html = read("index.html");
+        int menu = html.indexOf("id=\"toolbar-menu\"");
+        assertTrue(menu >= 0 && html.substring(menu, menu + 200).contains(" hidden"), "menu starts closed");
+        String menuBlock = html.substring(menu, html.indexOf("</div>", menu));
+        for (String id : List.of("export-btn", "import-btn", "refresh-library-btn")) {
+            assertTrue(menuBlock.contains("id=\"" + id + "\""), id + " should be in the More menu");
+        }
+        String js = read("app.js");
+        int esc = js.indexOf("if (e.key === \"Escape\")");
+        assertTrue(block(js, esc).contains("closeToolbarMenu()"), "Escape closes the menu");
+    }
+
+    @Test
+    void writeControlsSelectorOnlyNamesRealElements() throws IOException {
+        Matcher m = Pattern.compile("const WRITE_CONTROLS = \"([^\"]+)\"").matcher(read("app.js"));
+        assertTrue(m.find());
+        String html = read("index.html");
+        for (String sel : m.group(1).split(",\\s*")) {
+            assertTrue(html.contains("id=\"" + sel.substring(1) + "\""), sel + " does not exist (was #refresh-btn)");
+        }
+    }
+
+    @Test
+    void filtersStayInsideTheOpenShelf() throws IOException {
+        // These used to call renderFilteredBooks(), which shows the whole library and
+        // silently left the shelf being viewed.
+        String js = read("app.js");
+        List<String> handlers = List.of(
+            block(js, js.indexOf("function setFilter(")),
+            listenerBody(js, "searchInput", "input"),
+            listenerBody(js, "groupToggle", "click"),
+            listenerBody(js, "sortSelect", "change"),
+            block(js, js.indexOf("document.getElementById(\"clear-tag-filter\").addEventListener")));
+        for (String h : handlers) {
+            assertTrue(h.contains("refreshCurrentView()") && !h.contains("renderFilteredBooks()"), h);
+        }
+        String refresh = block(js, js.indexOf("function refreshCurrentView("));
+        assertTrue(refresh.contains("if (activeShelfId)") && refresh.contains("renderShelfView()"), refresh);
+    }
+
+    @Test
+    void openShelfHasAHeadingAndItsOwnCounts() throws IOException {
+        String js = read("app.js");
+        String view = block(js, js.indexOf("function renderShelfView("));
+        assertTrue(view.contains("updateCounts(books)") && view.contains("renderViewHeading("), view);
+        assertTrue(read("index.html").contains("id=\"view-heading\""));
+    }
+
+    @Test
+    void groupByAuthorSortsBySurnameAndPacksSections() throws IOException {
+        String js = read("app.js");
+        String grouped = block(js, js.indexOf("function renderBooksGrouped("));
+        assertTrue(grouped.contains("authorSortKey("), "authors must be ordered by surname");
+        assertTrue(grouped.contains("span ${span}"), "small author sections share a row");
+        Matcher m = Pattern.compile("\\.book-grid\\.grouped\\s*\\{([^}]*)\\}").matcher(read("style.css"));
+        assertTrue(m.find());
+        assertFalse(m.group(1).contains("dense"), "dense packing breaks the alphabetical order");
+    }
+
+    @Test
+    void deleteOffersUndoInsteadOfAConfirmDialog() throws IOException {
+        String js = read("app.js");
+        String delete = block(js, js.indexOf("function deleteBook("));
+        assertFalse(delete.contains("confirm("), delete);
+        assertTrue(delete.contains("pendingDeletes.set(") && delete.contains("label: \"Undo\""), delete);
+        String pagehide = listenerBody(js, "window", "pagehide");
+        assertTrue(pagehide.contains("keepalive: true"), "leaving the page during the undo window still deletes");
+        // Books waiting to be deleted are hidden everywhere
+        for (String fn : List.of("function getFilteredBooks(", "function renderBooks(", "function updateCounts(",
+                "function renderShelfView(")) {
+            assertTrue(block(js, js.indexOf(fn)).contains("!pendingDeletes.has("), fn);
+        }
+    }
+
+    @Test
+    void shelfCheckboxesOverrideTheGenericFormRules() throws IOException {
+        String css = read("style.css");
+        Matcher label = Pattern.compile("\\.form-group \\.shelf-cb-label\\s*\\{([^}]*)\\}").matcher(css);
+        Matcher box = Pattern.compile("\\.form-group \\.shelf-cb\\s*\\{([^}]*)\\}").matcher(css);
+        assertTrue(label.find() && label.group(1).contains("display: flex") && label.group(1).contains("text-transform: none"));
+        assertTrue(box.find() && box.group(1).contains("width: auto"));
+    }
+
+    @Test
+    void coverPlaceholderShowsTheTitle() throws IOException {
+        String js = read("app.js");
+        String card = block(js, js.indexOf("function createBookCard("));
+        assertTrue(card.contains("cover-placeholder-title"), card.substring(0, 200));
+    }
+
+    @Test
+    void failedShelfThumbnailsBecomeColourTiles() throws IOException {
+        String js = read("app.js");
+        int i = js.indexOf("card.querySelectorAll(\".collage-img\")");
+        assertTrue(block(js, i).contains("img.replaceWith("), "a src-less <img> still shows a broken-image icon");
+    }
+
+    // --- Contrast (WCAG AA: 4.5:1 for normal-size text) ---
+
+    private static double luminance(String hex) {
+        double[] c = new double[3];
+        for (int k = 0; k < 3; k++) {
+            double v = Integer.parseInt(hex.substring(1 + 2 * k, 3 + 2 * k), 16) / 255.0;
+            c[k] = v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+
+    private static double contrast(String a, String b) {
+        double la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    private static String token(String css, String name) {
+        Matcher m = Pattern.compile("--" + name + ":\\s*(#[0-9a-fA-F]{6})").matcher(css);
+        assertTrue(m.find(), name);
+        return m.group(1);
+    }
+
+    @Test
+    void textColoursMeetWcagAaOnEveryBackground() throws IOException {
+        String css = read("style.css");
+        for (String fg : List.of("text-primary", "text-secondary", "text-dim")) {
+            for (String bg : List.of("bg-deep", "bg-panel", "bg-card", "bg-card-hover", "bg-modal")) {
+                double ratio = contrast(token(css, fg), token(css, bg));
+                assertTrue(ratio >= 4.5, String.format("--%s on --%s is %.2f:1", fg, bg, ratio));
+            }
+        }
+    }
+
+    @Test
+    void contrastHelperSelfCheck() {
+        assertEquals(21.0, contrast("#000000", "#ffffff"), 0.01);
+        assertEquals(1.0, contrast("#777777", "#777777"), 0.01);
+    }
+
     @Test
     void blockHelperSelfCheck() {
         assertEquals("f(x) { a { b } }", block("f(x) { a { b } } tail", 0));

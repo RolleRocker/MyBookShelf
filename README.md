@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **474 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **486 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -87,7 +87,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 474 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 486 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -265,7 +265,7 @@ src/test/java/com/bookshelf/
 ├── AuthMiddlewareTest.java     # 16 tests — deny-by-default routes, static assets, MCP API key scoping, public cover images
 ├── LoginSecurityTest.java      #  8 tests — Google-only login 401, no username timing leak, auth rate limit
 ├── FrontendAuthTest.java       #  7 tests — frontend never stores or sends the token itself
-├── FrontendUiTest.java         #  9 tests — UI regressions (hidden attribute, ISBN errors, dev mode, Escape)
+├── FrontendUiTest.java         # 21 tests — UI regressions, shelf-aware filters, undo delete, contrast
 ├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
 ├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
 ├── DevModeTest.java            # 16 tests — AUTH_DISABLED: no login, loopback-only binding, DNS rebinding/CSRF guard

@@ -70,7 +70,7 @@
                         <input
                             type="text"
                             id="isbn-input"
-                            placeholder="Enter a 10 or 13 digit ISBN..."
+                            placeholder="Add a book: enter a 10 or 13 digit ISBN..."
                             maxlength="13"
                             autocomplete="off"
                             spellcheck="false"
@@ -165,7 +165,8 @@
                         <input
                             type="search"
                             id="search-input"
-                            placeholder="Search by title or author..."
+                            placeholder="Search your library by title or author..."
+                            aria-label="Search your library"
                             autocomplete="off"
                             spellcheck="false"
                         />
@@ -245,46 +246,33 @@
                 >
                     Stats
                 </button>
-                <button
-                    class="group-toggle"
-                    id="export-btn"
-                    type="button"
-                    title="Export library as CSV"
-                >
-                    Export
-                </button>
-                <button
-                    class="group-toggle"
-                    id="import-btn"
-                    type="button"
-                    title="Import books from CSV"
-                >
-                    Import
-                </button>
-                <input type="file" id="import-file" accept=".csv" hidden />
-                <button
-                    class="group-toggle"
-                    id="refresh-library-btn"
-                    type="button"
-                    title="Re-fetch metadata from Open Library for all books"
-                >
-                    Refresh Library
-                </button>
+                <div class="toolbar-menu-wrap">
+                    <button
+                        class="group-toggle"
+                        id="toolbar-menu-btn"
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="toolbar-menu"
+                        title="More actions"
+                    >
+                        More &#x25BE;
+                    </button>
+                    <div id="toolbar-menu" class="toolbar-menu" role="menu" hidden>
+                        <button class="toolbar-menu-item" id="export-btn" type="button" role="menuitem" title="Export library as CSV">
+                            Export CSV
+                        </button>
+                        <button class="toolbar-menu-item" id="import-btn" type="button" role="menuitem" title="Import books from CSV">
+                            Import CSV
+                        </button>
+                        <button class="toolbar-menu-item" id="refresh-library-btn" type="button" role="menuitem" title="Re-fetch metadata from Open Library for all books">
+                            Refresh metadata
+                        </button>
+                    </div>
+                    <input type="file" id="import-file" accept=".csv" hidden />
+                </div>
             </div>
         </nav>
-
-        <div id="stats-panel" class="stats-panel" hidden>
-            <div class="stats-grid">
-                <div class="stat-card" id="stat-total"></div>
-                <div class="stat-card" id="stat-status"></div>
-                <div class="stat-card" id="stat-genres"></div>
-                <div class="stat-card" id="stat-ratings"></div>
-                <div class="stat-card" id="stat-pages"></div>
-                <div class="stat-card" id="stat-monthly"></div>
-                <div class="stat-card" id="stat-authors"></div>
-                <div class="stat-card" id="stat-recent"></div>
-            </div>
-        </div>
 
         <div class="app-layout">
             <aside id="shelf-sidebar" class="shelf-sidebar">
@@ -309,6 +297,19 @@
                 </button>
             </aside>
             <main class="shelf-container">
+                <div id="view-heading" class="view-heading" hidden></div>
+                <div id="stats-panel" class="stats-panel" hidden>
+                    <div class="stats-grid">
+                        <div class="stat-card" id="stat-total"></div>
+                        <div class="stat-card" id="stat-status"></div>
+                        <div class="stat-card" id="stat-genres"></div>
+                        <div class="stat-card" id="stat-ratings"></div>
+                        <div class="stat-card" id="stat-pages"></div>
+                        <div class="stat-card" id="stat-monthly"></div>
+                        <div class="stat-card" id="stat-authors"></div>
+                        <div class="stat-card" id="stat-recent"></div>
+                    </div>
+                </div>
                 <div id="shelf-stats-bar" class="shelf-stats-bar" hidden></div>
                 <div id="active-tag-filter" class="active-tag-filter" hidden>
                     Tag: <strong id="active-tag-label"></strong>

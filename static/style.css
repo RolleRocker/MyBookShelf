@@ -13,8 +13,8 @@
 
     /* Text */
     --text-primary: #e8dcc8;
-    --text-secondary: #a89a84;
-    --text-dim: #7a6e5c;
+    --text-secondary: #c0b39c; /* 6.9:1 on cards */
+    --text-dim: #a0937e; /* 4.5:1 on card hover (was #7a6e5c, 2.7:1) */
     --text-inverse: #1a1410;
 
     /* Gold accents */
@@ -476,12 +476,20 @@ body {
 /* ---- Author Section Headings ---- */
 
 .author-section {
-    grid-column: 1 / -1;
-    padding-top: 1rem;
+    grid-column: 1 / -1; /* overridden inline with "span N" for the number of books */
+    min-width: 0;
 }
 
-.author-section:first-child {
-    padding-top: 0;
+/* Grouped view: small author sections sit side by side. No "dense" packing: it would
+   fill gaps with later authors and break the alphabetical order. */
+.book-grid.grouped {
+    grid-auto-flow: row;
+    row-gap: 1.75rem;
+}
+
+.author-books {
+    display: grid;
+    gap: 1.25rem;
 }
 
 .author-heading {
@@ -2274,9 +2282,9 @@ body {
 /* ---- Stats Dashboard ---- */
 
 .stats-panel {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 1.5rem 2rem;
+    margin: 0 0 1.75rem;
+    padding-bottom: 1.75rem;
+    border-bottom: 1px solid var(--border);
 }
 
 .stats-grid {
@@ -2432,4 +2440,165 @@ body {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+
+/* ---- Edit modal: shelf checkboxes (undo the generic .form-group label/input rules) ---- */
+
+.form-group .shelf-cb-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+.form-group .shelf-cb {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+/* ---- Toolbar "More" menu ---- */
+
+.toolbar-menu-wrap {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+}
+
+.toolbar-menu {
+    position: fixed; /* JS sets top/right; the filter bar's overflow would clip absolute */
+    z-index: 250;
+    min-width: 190px;
+    display: flex;
+    flex-direction: column;
+    padding: 0.35rem;
+    background: var(--bg-modal);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.toolbar-menu-item {
+    background: none;
+    border: none;
+    text-align: left;
+    color: var(--text-secondary);
+    font-family: "DM Sans", sans-serif;
+    font-size: 0.85rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.toolbar-menu-item:hover,
+.toolbar-menu-item:focus-visible {
+    background: var(--gold-subtle);
+    color: var(--text-primary);
+    outline: none;
+}
+
+/* ---- Heading for the open shelf ---- */
+
+.view-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-bottom: 1.25rem;
+}
+
+.view-heading-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.view-heading-name {
+    font-family: "Libre Baskerville", Georgia, serif;
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+}
+
+.view-heading-count {
+    font-size: 0.85rem;
+    color: var(--text-dim);
+}
+
+.view-heading-clear {
+    margin-left: auto;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    color: var(--text-secondary);
+    font-family: "DM Sans", sans-serif;
+    font-size: 0.8rem;
+    padding: 0.35rem 0.85rem;
+    cursor: pointer;
+}
+
+.view-heading-clear:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+/* ---- Cover placeholder shows the title ---- */
+
+.cover-placeholder {
+    gap: 0.5rem;
+    padding: 0.6rem;
+    border: 1px solid var(--border-strong);
+    border-radius: inherit;
+    background: linear-gradient(160deg, #3a3022 0%, #241d15 100%);
+}
+
+.cover-placeholder svg {
+    flex-shrink: 0;
+}
+
+.cover-placeholder-title {
+    font-family: "Libre Baskerville", Georgia, serif;
+    font-size: 0.68rem;
+    line-height: 1.3;
+    text-align: center;
+    color: var(--text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+
+/* ---- Toast with an action (Undo) ---- */
+
+.toast {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.toast-action {
+    margin-left: auto;
+    background: none;
+    border: 1px solid var(--gold-dim);
+    border-radius: var(--radius-sm);
+    color: var(--gold);
+    font-family: "DM Sans", sans-serif;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.3rem 0.75rem;
+    cursor: pointer;
+}
+
+.toast-action:hover {
+    background: var(--gold-subtle);
 }
