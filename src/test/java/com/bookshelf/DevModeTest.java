@@ -15,6 +15,7 @@ import com.bookshelf.adapter.out.persistence.InMemoryGoalRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryShelfRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryUserRepository;
 import com.bookshelf.framework.http.HttpServer;
+import com.bookshelf.framework.http.LocalOnlyGuard;
 import com.bookshelf.framework.http.Router;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -53,7 +54,7 @@ public class DevModeTest {
             new GoalController(new InMemoryGoalRepository(), books),
             authController);
         // Wired the way App.main does it when AUTH_DISABLED=true and BIND_ADDRESS is unset
-        server = new HttpServer(0, router, null, App.resolveBindAddress(true, null));
+        server = new HttpServer(0, router, null, App.resolveBindAddress(true, null), new LocalOnlyGuard());
         server.start();
         port = server.getPort();
         client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
@@ -162,5 +163,83 @@ public class DevModeTest {
             new com.bookshelf.framework.http.HttpRequest("GET", "/auth/config",
                 new java.util.HashMap<>(), new java.util.HashMap<>(), null)).getBody();
         assertTrue(JsonParser.parseString(body).getAsJsonObject().get("authRequired").getAsBoolean());
+    }
+
+    // --- Browser attacks on the unauthenticated server (raw sockets: HttpClient won't forge Host) ---
+
+    /** Sends a raw HTTP/1.1 request and returns the status code. */
+    private int rawRequest(String method, String path, String host, String origin, String contentType, String body)
+            throws IOException {
+        byte[] bodyBytes = body == null ? new byte[0] : body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final String crlf = "\r\n";
+        StringBuilder req = new StringBuilder()
+            .append(method).append(' ').append(path).append(" HTTP/1.1").append(crlf)
+            .append("Host: ").append(host).append(crlf);
+        if (origin != null) req.append("Origin: ").append(origin).append(crlf);
+        if (contentType != null) req.append("Content-Type: ").append(contentType).append(crlf);
+        req.append("Content-Length: ").append(bodyBytes.length).append(crlf).append(crlf);
+        try (java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), port)) {
+            socket.setSoTimeout(5000);
+            var out = socket.getOutputStream();
+            out.write(req.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.write(bodyBytes);
+            out.flush();
+            String statusLine = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+            return Integer.parseInt(statusLine.split(" ")[1]);
+        }
+    }
+
+    private String local() {
+        return "localhost:" + port;
+    }
+
+    @Test
+    void dnsRebindingHostIsRejected() throws Exception {
+        assertEquals(403, rawRequest("GET", "/books", "attacker.example:" + port, null, null, null));
+        assertEquals(403, rawRequest("POST", "/mcp", "attacker.example", null, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"));
+        assertEquals(403, rawRequest("GET", "/", "localhost.attacker.example", null, null, null));
+    }
+
+    @Test
+    void crossSiteSimplePostIsRejectedAndCreatesNothing() throws Exception {
+        int before = JsonParser.parseString(send("GET", "/books", null).body()).getAsJsonArray().size();
+
+        // What a malicious page can send with <form> / fetch(no-cors): text/plain, no preflight
+        int status = rawRequest("POST", "/books", local(), "https://evil.example", "text/plain",
+            "{\"title\":\"Injected\",\"author\":\"Attacker\",\"readStatus\":\"READING\"}");
+
+        assertEquals(403, status);
+        int after = JsonParser.parseString(send("GET", "/books", null).body()).getAsJsonArray().size();
+        assertEquals(before, after, "no book may be created");
+    }
+
+    @Test
+    void crossSiteDeleteAndImportAreRejected() throws Exception {
+        assertEquals(403, rawRequest("DELETE", "/books/" + java.util.UUID.randomUUID(), local(),
+            "http://evil.example", null, null));
+        assertEquals(403, rawRequest("POST", "/books/import", local(), "null", "text/csv", "title,author\nX,Y\n"));
+    }
+
+    @Test
+    void otherLocalhostPortIsADifferentOrigin() throws Exception {
+        assertEquals(403, rawRequest("POST", "/books", local(), "http://localhost:3000", "application/json",
+            "{\"title\":\"X\",\"author\":\"Y\",\"readStatus\":\"READING\"}"));
+    }
+
+    @Test
+    void sameOriginBrowserRequestsAreAllowed() throws Exception {
+        assertEquals(201, rawRequest("POST", "/books", local(), "http://" + local(), "application/json",
+            "{\"title\":\"Mine\",\"author\":\"Me\",\"readStatus\":\"READING\"}"));
+        assertEquals(200, rawRequest("GET", "/books", "127.0.0.1:" + port, "http://127.0.0.1:" + port, null, null));
+    }
+
+    @Test
+    void nonBrowserClientsWithoutOriginAreAllowed() throws Exception {
+        // curl, Claude Code's MCP client
+        assertEquals(200, rawRequest("POST", "/mcp", local(), null, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"));
+        assertEquals(200, rawRequest("GET", "/health", "[::1]:" + port, null, null, null));
     }
 }

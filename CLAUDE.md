@@ -176,13 +176,13 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 | `JWT_SECRET` | *(random)* | HMAC-SHA256 secret for JWT. Random if unset (tokens won't survive restarts) |
 | `GOOGLE_CLIENT_ID` | *(none)* | Enables "Sign in with Google" if set |
 | `MCP_API_KEY` | *(none)* | Static bearer key for `POST /mcp` only. Unset = JWT required |
-| `AUTH_DISABLED` | `false` | `true` = dev mode, no auth at all (HttpServer gets null AuthMiddleware). Binds 127.0.0.1 unless `BIND_ADDRESS` set |
+| `AUTH_DISABLED` | `false` | `true` = dev mode, no auth at all (HttpServer gets null AuthMiddleware + `LocalOnlyGuard`: loopback Host only, Origin must match). Binds 127.0.0.1 unless `BIND_ADDRESS` set |
 | `BIND_ADDRESS` | *(all)* | Listen interface. Resolved by `App.resolveBindAddress` |
 | `REGISTRATION_ENABLED` | `false` | `true` = open sign-up. `false` = only the first account (password or Google) can be created |
 
 ## Testing
 
-Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 382 tests total:
+Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new ServerSocket(0)`) per test class. In-memory repositories (no DB required). 392 tests total:
 
 - **`BookApiTest`** (141) — CRUD, filtering, search, sorting, ratings, dates, reviews, validation, covers, pagination, stats, CSV, header limits, field length limits, formula injection, HTTP parsing edge cases
 - **`BookMetadataTest`** (43) — `deriveGenre()`, Google Books parsing, `mergeMetadata()`
@@ -195,7 +195,8 @@ Tests use JUnit 5 with `java.net.HttpClient`. Server starts on random port (`new
 - **`FrontendAuthTest`** (4) — static scan: every `app.js` `fetch()` to a protected API path passes headers
 - **`RegistrationTest`** (10) — closed registration, first-user bootstrap, Google sign-up gating
 - **`ContentSecurityPolicyTest`** (12) — CSP vs. static files: no inline scripts/handlers, WASM + GIS allowed
-- **`DevModeTest`** (10) — AUTH_DISABLED: no-token access, loopback-only bind, `authRequired` flag
+- **`DevModeTest`** (16) — AUTH_DISABLED: no-token access, loopback-only bind, `authRequired` flag, DNS rebinding/CSRF rejected (raw sockets)
+- **`LocalOnlyGuardTest`** (4) — loopback Host parsing, Origin must equal `http://` + Host
 - **`JwtUtilTest`** (8) — JWT roundtrip, tampered tokens, special chars, alg:none bypass
 - **`PasswordUtilTest`** (4) — hash roundtrip, salt uniqueness
 - **`OpenLibraryTest`** (11) — live integration (excluded from default run; `./gradlew integrationTest`)

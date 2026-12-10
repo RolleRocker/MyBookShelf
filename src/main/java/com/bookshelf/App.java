@@ -23,6 +23,7 @@ import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
+import com.bookshelf.framework.http.LocalOnlyGuard;
 import com.bookshelf.framework.http.Router;
 import com.bookshelf.framework.http.StaticFileHandler;
 import java.net.InetAddress;
@@ -129,7 +130,8 @@ public class App {
                 logger.warn("Invalid APP_PORT '{}', defaulting to 8080", portEnv);
             }
         }
-        HttpServer server = new HttpServer(port, router, authMiddleware, bindAddress);
+        HttpServer server = new HttpServer(port, router, authMiddleware, bindAddress,
+            authDisabled ? new LocalOnlyGuard() : null);
         server.start();
         logger.info("Bookshelf server started on port {}", port);
 

@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **382 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **392 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -79,7 +79,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 ./gradlew runDev
 ```
 
-The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works without a key. To switch back, run the normal `docker compose up --build -d`. Never set `AUTH_DISABLED=true` on a server other people can reach.
+The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works without a key. Because there is no login, dev mode only accepts requests addressed to `localhost`/`127.0.0.1` and rejects cross-origin browser requests (`Origin` must match), so websites you visit can't use your browser to read or change your library. To switch back, run the normal `docker compose up --build -d`. Never set `AUTH_DISABLED=true` on a server other people can reach.
 
 ### Run tests
 
@@ -87,7 +87,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 382 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 392 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -262,7 +262,8 @@ src/test/java/com/bookshelf/
 ├── FrontendAuthTest.java       #  4 tests — every app.js fetch() to the API sends the token
 ├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
 ├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
-├── DevModeTest.java            # 10 tests — AUTH_DISABLED: no login, loopback-only binding, /auth/config flag
+├── DevModeTest.java            # 16 tests — AUTH_DISABLED: no login, loopback-only binding, DNS rebinding/CSRF guard
+├── framework/http/LocalOnlyGuardTest.java # 4 tests — Host/Origin checks for dev mode
 ├── JwtUtilTest.java            #  8 tests — JWT roundtrip, tampered tokens, alg:none bypass
 ├── PasswordUtilTest.java       #  4 tests — hash roundtrip, salt uniqueness
 └── OpenLibraryTest.java        # 11 integration tests — live Open Library API (excluded from default run)
@@ -305,7 +306,7 @@ static/
 ## Testing
 
 ```bash
-# Run all unit tests (382 tests)
+# Run all unit tests (392 tests)
 ./gradlew test
 
 # Run integration tests (11 tests, requires network)

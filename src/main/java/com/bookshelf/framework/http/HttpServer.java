@@ -18,6 +18,7 @@ public class HttpServer {
     private final Router router;
     private final AuthMiddleware authMiddleware;
     private final InetAddress bindAddress;
+    private final LocalOnlyGuard localOnlyGuard;
     private volatile ServerSocket serverSocket;
     private volatile ExecutorService threadPool;
     private volatile boolean running;
@@ -35,6 +36,16 @@ public class HttpServer {
      * @param bindAddress interface to listen on; null = all interfaces
      */
     public HttpServer(int port, Router router, AuthMiddleware authMiddleware, InetAddress bindAddress) {
+        this(port, router, authMiddleware, bindAddress, null);
+    }
+
+    /**
+     * @param localOnlyGuard if non-null, checked before auth/routing on every request
+     *        (used in dev mode, where there is no authentication)
+     */
+    public HttpServer(int port, Router router, AuthMiddleware authMiddleware, InetAddress bindAddress,
+                      LocalOnlyGuard localOnlyGuard) {
+        this.localOnlyGuard = localOnlyGuard;
         this.port = port;
         this.router = router;
         this.authMiddleware = authMiddleware;
@@ -75,6 +86,17 @@ public class HttpServer {
             socket.setSoTimeout(READ_TIMEOUT_MS);
             InputStream buffered = new BufferedInputStream(socket.getInputStream());
             request = RequestParser.parse(buffered);
+
+            // Dev-mode guard (DNS rebinding / CSRF) when running without auth
+            if (localOnlyGuard != null) {
+                HttpResponse guardError = localOnlyGuard.check(request);
+                if (guardError != null) {
+                    response = guardError;
+                    ResponseWriter.write(socket.getOutputStream(), response);
+                    socket.shutdownOutput();
+                    return;
+                }
+            }
 
             // Auth check
             if (authMiddleware != null) {
