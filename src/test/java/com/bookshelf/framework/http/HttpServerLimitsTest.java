@@ -132,6 +132,29 @@ class HttpServerLimitsTest {
     }
 
     @Test
+    void perIpCapHoldsUnderConcurrentChurn() throws Exception {
+        // Many short connections opening and closing at once must not corrupt the counter:
+        // afterwards the cap is still enforced exactly and no counter is left behind.
+        start(3, 30_000);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            futures.add(pool.submit(() -> {
+                try { healthCheck(); } catch (IOException | AssertionError ignored) {}
+                return null;
+            }));
+        }
+        for (var f : futures) f.get();
+        pool.shutdown();
+        assertTrue(waitFor(() -> server.trackedClientCount() == 0), "counters must return to zero");
+
+        openIdleConnections(3);
+        try (Socket extra = connect()) {
+            assertEquals(503, readStatus(extra), "cap must still be exact after churn");
+        }
+    }
+
+    @Test
     void defaultsAreSensible() {
         assertTrue(HttpServer.DEFAULT_MAX_CONNECTIONS_PER_IP >= 8, "browsers open ~6 connections per host");
         assertTrue(HttpServer.DEFAULT_REQUEST_READ_DEADLINE_MS <= 30_000);

@@ -65,4 +65,52 @@ class RateLimiterTest {
         spoofed.getHeaders().put("x-forwarded-for", "9.9.9." + 1);
         assertEquals(429, limiter.check("1.2.3.4", spoofed).getStatusCode());
     }
+
+    @Test
+    void trailingSlashVariantsShareTheLimit() {
+        // Router ignores trailing slashes, so these all reach the login handler.
+        limiter.check("1.2.3.4", post("/auth/login"));
+        limiter.check("1.2.3.4", post("/auth/login/"));
+        limiter.check("1.2.3.4", post("/auth/login//"));
+        assertEquals(429, limiter.check("1.2.3.4", post("/auth/login/")).getStatusCode());
+    }
+
+    @Test
+    void canonicalPathOnlyStripsTrailingSlashes() {
+        assertEquals("/auth/login", RateLimiter.canonicalPath("/auth/login///"));
+        assertEquals("/", RateLimiter.canonicalPath("/"));
+        assertEquals("/", RateLimiter.canonicalPath("//"));
+        assertEquals("//auth/login", RateLimiter.canonicalPath("//auth/login"));
+    }
+
+    @Test
+    void ipv6ClientsAreGroupedBySlash64() {
+        for (int i = 0; i < 3; i++) limiter.check("2001:db8:1:2:0:0:0:" + (i + 1), post("/auth/login"));
+        assertEquals(429, limiter.check("2001:db8:1:2:aaaa:bbbb:cccc:dddd", post("/auth/login")).getStatusCode(),
+            "rotating the interface identifier must not reset the limit");
+        assertNull(limiter.check("2001:db8:1:3:0:0:0:1", post("/auth/login")), "a different /64 is a different client");
+    }
+
+    @Test
+    void clientKeyNormalization() {
+        assertEquals("1.2.3.4", RateLimiter.clientKey("1.2.3.4"));
+        assertEquals(RateLimiter.clientKey("2001:db8:0:0:1:2:3:4"), RateLimiter.clientKey("2001:db8::ffff"));
+        assertNotEquals(RateLimiter.clientKey("2001:db8:0:1::1"), RateLimiter.clientKey("2001:db8:0:2::1"));
+        assertEquals(RateLimiter.clientKey("::1"), RateLimiter.clientKey("0:0:0:0:0:0:0:1"));
+    }
+
+    @Test
+    void trackedClientsAreCappedFailingClosed() {
+        RateLimiter small = new RateLimiter(1000, 60_000, Set.of("/auth/login"), nanos::get);
+        for (int i = 0; i < RateLimiter.MAX_TRACKED_CLIENTS; i++) {
+            assertNull(small.check("10." + (i >> 16) + "." + ((i >> 8) & 255) + "." + (i & 255), post("/auth/login")));
+        }
+        assertNull(small.check("10.0.0.0", post("/auth/login")), "known clients keep working");
+        HttpResponse refused = small.check("192.168.0.1", post("/auth/login"));
+        assertNotNull(refused, "a new client beyond the cap is refused");
+        assertEquals(429, refused.getStatusCode());
+
+        advanceMs(60_000); // expired windows are evicted, freeing room
+        assertNull(small.check("192.168.0.1", post("/auth/login")));
+    }
 }

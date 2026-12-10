@@ -13,7 +13,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class HttpServer {
 
@@ -30,7 +29,7 @@ public class HttpServer {
     private volatile RateLimiter rateLimiter;
     private volatile int maxConnectionsPerIp = DEFAULT_MAX_CONNECTIONS_PER_IP;
     private volatile long requestReadDeadlineMs = DEFAULT_REQUEST_READ_DEADLINE_MS;
-    private final ConcurrentHashMap<String, AtomicInteger> connectionsPerIp = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Integer> connectionsPerIp = new ConcurrentHashMap<>();
 
     public HttpServer(int port, Router router) {
         this(port, router, null);
@@ -114,9 +113,7 @@ public class HttpServer {
     /** Runs on the accept thread: enforce the per-IP cap, then hand the socket to a worker. */
     private void dispatch(Socket socket) {
         String clientIp = socket.getInetAddress().getHostAddress();
-        AtomicInteger count = connectionsPerIp.computeIfAbsent(clientIp, ip -> new AtomicInteger());
-        if (count.incrementAndGet() > maxConnectionsPerIp) {
-            releaseConnection(clientIp, count);
+        if (!acquireConnection(clientIp)) {
             logger.warn("Rejecting connection from {}: more than {} concurrent connections", clientIp, maxConnectionsPerIp);
             reject(socket, HttpResponse.serviceUnavailable("too many connections"));
             return;
@@ -126,20 +123,35 @@ public class HttpServer {
                 try {
                     handleConnection(socket, clientIp);
                 } finally {
-                    releaseConnection(clientIp, count);
+                    releaseConnection(clientIp);
                 }
             });
         } catch (RejectedExecutionException e) {
-            releaseConnection(clientIp, count);
+            releaseConnection(clientIp);
             logger.warn("Rejecting connection from {}: server busy", clientIp);
             reject(socket, HttpResponse.serviceUnavailable("server busy"));
         }
     }
 
-    private void releaseConnection(String clientIp, AtomicInteger count) {
-        if (count.decrementAndGet() <= 0) {
-            connectionsPerIp.remove(clientIp, count);
-        }
+    /**
+     * Increments and checks the per-IP count in one atomic {@code compute}, so a concurrent
+     * release can never remove a counter that another connection has just taken.
+     */
+    private boolean acquireConnection(String clientIp) {
+        boolean[] acquired = {false};
+        connectionsPerIp.compute(clientIp, (ip, count) -> {
+            int current = count == null ? 0 : count;
+            if (current >= maxConnectionsPerIp) {
+                return count;
+            }
+            acquired[0] = true;
+            return current + 1;
+        });
+        return acquired[0];
+    }
+
+    private void releaseConnection(String clientIp) {
+        connectionsPerIp.computeIfPresent(clientIp, (ip, count) -> count <= 1 ? null : count - 1);
     }
 
     private static void reject(Socket socket, HttpResponse response) {
