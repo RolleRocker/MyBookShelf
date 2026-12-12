@@ -330,19 +330,6 @@ public class JdbcShelfRepository implements ShelfRepository {
         }
     }
 
-    @Override
-    public void clear() {
-        try (
-            Connection conn = dataSource.getConnection();
-            Statement stmt = conn.createStatement()
-        ) {
-            stmt.executeUpdate("DELETE FROM shelf_books");
-            stmt.executeUpdate("DELETE FROM shelves");
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to clear shelves", e);
-        }
-    }
-
     private Shelf mapRow(ResultSet rs) throws SQLException {
         Shelf shelf = new Shelf();
         shelf.setId(rs.getObject("id", UUID.class));

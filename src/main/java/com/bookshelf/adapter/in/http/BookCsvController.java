@@ -1,9 +1,9 @@
 package com.bookshelf.adapter.in.http;
 
-import com.bookshelf.adapter.out.enrichment.BookEnrichmentService;
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.port.out.BookRepository;
+import com.bookshelf.domain.service.BookService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
 import com.google.gson.Gson;
@@ -16,8 +16,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.stream.Collectors;
 
 public class BookCsvController {
 
@@ -30,12 +28,12 @@ public class BookCsvController {
     };
 
     private final BookRepository repository;
-    private final BookEnrichmentService openLibraryService;
+    private final BookService bookService;
     private final Gson gson = GsonFactory.create();
 
-    public BookCsvController(BookRepository repository, BookEnrichmentService openLibraryService) {
+    public BookCsvController(BookRepository repository, BookService bookService) {
         this.repository = repository;
-        this.openLibraryService = openLibraryService;
+        this.bookService = java.util.Objects.requireNonNull(bookService);
     }
 
     public HttpResponse handleExportBooks(HttpRequest request) {
@@ -134,26 +132,11 @@ public class BookCsvController {
                     }
                 }
 
-                // Validate minimum fields
-                String titleVal = book.getTitle();
-                String isbnVal = book.getIsbn();
-                if ((titleVal == null || titleVal.isBlank()) && (isbnVal == null || isbnVal.isBlank())) {
-                    errors++;
-                    JsonObject detail = new JsonObject();
-                    detail.addProperty("row", rowNum + 1);
-                    detail.addProperty("reason", "missing title and ISBN");
-                    details.add(detail);
-                    continue;
-                }
-
                 if (book.getReadStatus() == null) {
                     book.setReadStatus(ReadStatus.WANT_TO_READ);
                 }
-                book.setId(UUID.randomUUID());
-                if (book.getCreatedAt() == null) {
-                    book.setCreatedAt(Instant.now());
-                }
-                repository.save(book);
+                // Same rules as POST /books: validation, rating scale, status dates
+                bookService.importBook(book);
                 importedBooks.add(book);
                 imported++;
             } catch (Exception e) {
@@ -165,15 +148,8 @@ public class BookCsvController {
             }
         }
 
-        // Trigger enrichment for imported books with ISBNs
-        if (openLibraryService != null && !importedBooks.isEmpty()) {
-            List<Book> booksWithIsbn = importedBooks.stream()
-                .filter(b -> b.getIsbn() != null && !b.getIsbn().isEmpty())
-                .collect(Collectors.toList());
-            if (!booksWithIsbn.isEmpty()) {
-                openLibraryService.reEnrichAll(booksWithIsbn);
-            }
-        }
+        // One rate-limited batch rather than a burst of requests per imported book
+        bookService.enrichInBackground(importedBooks);
 
         JsonObject result = new JsonObject();
         result.addProperty("imported", imported);
@@ -288,8 +264,8 @@ public class BookCsvController {
         if (ratingStr != null && !ratingStr.isEmpty()) {
             try {
                 int rating = Integer.parseInt(ratingStr.trim());
-                // Goodreads uses 0-5 integer, we store 0-10 internally
-                book.setRating(rating * 2);
+                // Goodreads uses whole stars 0-5, where 0 means not rated
+                book.setRating(rating == 0 ? 0 : BookService.ratingFromStars(rating));
             } catch (NumberFormatException ignored) {}
         }
 
@@ -344,7 +320,8 @@ public class BookCsvController {
         if (ratingStr != null && !ratingStr.isEmpty()) {
             try {
                 double rating = Double.parseDouble(ratingStr.trim());
-                book.setRating((int) Math.round(rating * 2));
+                // Export writes 0 for "not rated"
+                book.setRating(rating == 0 ? 0 : BookService.ratingFromStars(rating));
             } catch (NumberFormatException ignored) {}
         }
 

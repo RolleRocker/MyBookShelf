@@ -102,17 +102,6 @@ public class JdbcGoalRepository implements GoalRepository {
         }
     }
 
-    @Override
-    public void clear() {
-        String sql = "DELETE FROM reading_goals";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to clear goals", e);
-        }
-    }
-
     private ReadingGoal mapRow(ResultSet rs) throws SQLException {
         ReadingGoal goal = new ReadingGoal();
         goal.setId(rs.getObject("id", UUID.class));

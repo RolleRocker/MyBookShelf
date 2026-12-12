@@ -1,5 +1,7 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
+import com.bookshelf.domain.service.BookService;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -56,7 +58,7 @@ public class GoogleAuthApiTest {
         bookRepository = new InMemoryBookRepository();
         userRepository = new InMemoryUserRepository();
         InMemoryShelfRepository shelfRepository = new InMemoryShelfRepository(bookRepository);
-        BookController bookController = new BookController(bookRepository, null, shelfRepository);
+        BookController bookController = new BookController(bookRepository, new BookService(bookRepository, null), shelfRepository);
         ShelfController shelfController = new ShelfController(shelfRepository, bookRepository);
         McpController mcpController = new McpController(bookRepository, shelfRepository);
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), bookRepository);
@@ -66,10 +68,10 @@ public class GoogleAuthApiTest {
             Map.of(TEST_KID, (RSAPublicKey) rsaKeyPair.getPublic())
         );
         AuthController authController = new AuthController(
-            userRepository, jwtUtil, verifier, TEST_CLIENT_ID);
+            userRepository, jwtUtil, new Pbkdf2PasswordHasher(), verifier, TEST_CLIENT_ID);
         AuthMiddleware authMiddleware = App.createAuthMiddleware(jwtUtil, null);
         BookStatsController statsController = new BookStatsController(bookRepository);
-        BookCsvController csvController = new BookCsvController(bookRepository, null);
+        BookCsvController csvController = new BookCsvController(bookRepository, new BookService(bookRepository, null));
         Router router = App.createRouter(bookController, statsController, csvController, shelfController, mcpController, goalController, authController);
         server = new HttpServer(0, router, authMiddleware);
         server.start();

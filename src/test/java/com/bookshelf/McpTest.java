@@ -1,5 +1,7 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
+import com.bookshelf.domain.service.BookService;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -41,16 +43,16 @@ public class McpTest {
     static void startServer() throws IOException, InterruptedException {
         repository = new InMemoryBookRepository();
         shelfRepository = new InMemoryShelfRepository(repository);
-        BookController controller = new BookController(repository, null, shelfRepository);
+        BookController controller = new BookController(repository, new BookService(repository, null), shelfRepository);
         ShelfController shelfController = new ShelfController(shelfRepository, repository);
         McpController mcpController = new McpController(repository, shelfRepository);
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
-        AuthController authController = new AuthController(userRepository, jwtUtil);
+        AuthController authController = new AuthController(userRepository, jwtUtil, new Pbkdf2PasswordHasher());
         AuthMiddleware authMiddleware = App.createAuthMiddleware(jwtUtil, null);
         BookStatsController statsController = new BookStatsController(repository);
-        BookCsvController csvController = new BookCsvController(repository, null);
+        BookCsvController csvController = new BookCsvController(repository, new BookService(repository, null));
         Router router = App.createRouter(controller, statsController, csvController, shelfController, mcpController, goalController, authController);
         server = new HttpServer(0, router, authMiddleware);
         server.start();

@@ -47,7 +47,7 @@ public class InMemoryGoalRepository implements GoalRepository {
         return goals.remove(year) != null;
     }
 
-    @Override
+    /** Test helper: empties the store between tests. */
     public void clear() {
         goals.clear();
     }

@@ -19,6 +19,6 @@ public interface BookRepository {
     Book save(Book book);
     Optional<Book> update(UUID id, Book updates);
     boolean delete(UUID id);
-    void updateFromOpenLibrary(UUID bookId, BookMetadata metadata, byte[] coverData);
-    void clear();
+    /** Fills fields that are still null from enrichment; never overwrites user data. */
+    void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData);
 }

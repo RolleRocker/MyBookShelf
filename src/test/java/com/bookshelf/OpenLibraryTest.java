@@ -1,5 +1,6 @@
 package com.bookshelf;
 
+import com.bookshelf.domain.service.BookService;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.BookController;
@@ -46,7 +47,7 @@ public class OpenLibraryTest {
         );
         BookController controller = new BookController(
             repository,
-            openLibraryService,
+            new BookService(repository, openLibraryService),
             shelfRepository
         );
         ShelfController shelfController = new ShelfController(
@@ -62,7 +63,7 @@ public class OpenLibraryTest {
             repository
         );
         BookStatsController statsController = new BookStatsController(repository);
-        BookCsvController csvController = new BookCsvController(repository, openLibraryService);
+        BookCsvController csvController = new BookCsvController(repository, new BookService(repository, openLibraryService));
         Router router = App.createRouter(
             controller,
             statsController,

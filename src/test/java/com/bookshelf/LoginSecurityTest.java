@@ -1,5 +1,6 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -34,7 +35,7 @@ public class LoginSecurityTest {
     @BeforeEach
     void setUp() {
         users = new InMemoryUserRepository();
-        auth = new AuthController(users, new JwtUtil("test-secret"));
+        auth = new AuthController(users, new JwtUtil("test-secret"), new Pbkdf2PasswordHasher());
         auth.handleRegister(post("/auth/login", credentials("owner", "correct-password")));
     }
 

@@ -9,6 +9,7 @@ import com.bookshelf.adapter.in.http.ShelfController;
 import com.bookshelf.adapter.in.mcp.McpController;
 import com.bookshelf.adapter.out.auth.GoogleTokenVerifier;
 import com.bookshelf.adapter.out.auth.JwtUtil;
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
 import com.bookshelf.adapter.out.enrichment.BookEnrichmentService;
 import com.bookshelf.adapter.out.enrichment.OpenLibraryClient;
 import com.bookshelf.adapter.out.persistence.DatabaseConfig;
@@ -21,6 +22,7 @@ import com.bookshelf.domain.port.out.GoalRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
+import com.bookshelf.domain.service.BookService;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
 import com.bookshelf.framework.http.LocalOnlyGuard;
@@ -56,13 +58,14 @@ public class App {
             repository,
             openLibraryClient
         );
+        BookService bookService = new BookService(repository, openLibraryService);
         BookController controller = new BookController(
             repository,
-            openLibraryService,
+            bookService,
             shelfRepository
         );
         BookStatsController statsController = new BookStatsController(repository);
-        BookCsvController csvController = new BookCsvController(repository, openLibraryService);
+        BookCsvController csvController = new BookCsvController(repository, bookService);
         ShelfController shelfController = new ShelfController(
             shelfRepository,
             repository
@@ -92,7 +95,8 @@ public class App {
         }
         boolean authDisabled = "true".equalsIgnoreCase(System.getenv("AUTH_DISABLED"));
         AuthController authController = new AuthController(
-            userRepository, jwtUtil, googleTokenVerifier, googleClientId, registrationEnabled, !authDisabled);
+            userRepository, jwtUtil, new Pbkdf2PasswordHasher(), googleTokenVerifier, googleClientId,
+            registrationEnabled, !authDisabled);
         String mcpApiKey = System.getenv("MCP_API_KEY");
         if (mcpApiKey == null || mcpApiKey.isEmpty()) {
             logger.info("MCP_API_KEY not set - /mcp accepts only user JWTs");
