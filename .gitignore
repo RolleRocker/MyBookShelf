@@ -1,6 +1,7 @@
 .gradle/
 build/
-.claude/
+.claude/*
+!.claude/rules/
 covers/
 *.jar
 .classpath
