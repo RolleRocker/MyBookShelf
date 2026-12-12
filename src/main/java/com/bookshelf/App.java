@@ -21,6 +21,7 @@ import com.bookshelf.domain.port.out.GoalRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
+import com.bookshelf.domain.service.BookService;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
 import com.bookshelf.framework.http.LocalOnlyGuard;
@@ -56,13 +57,15 @@ public class App {
             repository,
             openLibraryClient
         );
+        BookService bookService = new BookService(repository);
         BookController controller = new BookController(
             repository,
+            bookService,
             openLibraryService,
             shelfRepository
         );
         BookStatsController statsController = new BookStatsController(repository);
-        BookCsvController csvController = new BookCsvController(repository, openLibraryService);
+        BookCsvController csvController = new BookCsvController(repository, bookService, openLibraryService);
         ShelfController shelfController = new ShelfController(
             shelfRepository,
             repository

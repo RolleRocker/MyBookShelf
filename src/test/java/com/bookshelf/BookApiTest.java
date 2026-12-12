@@ -2461,6 +2461,123 @@ public class BookApiTest {
         assertEquals(200, resp.statusCode());
     }
 
+    private JsonObject importCsvExpectingOneError(String csv, String expectedReason) throws Exception {
+        HttpResponse<String> resp = postCsv("/books/import", csv);
+        assertEquals(200, resp.statusCode());
+        JsonObject result = gson.fromJson(resp.body(), JsonObject.class);
+        assertEquals(0, result.get("imported").getAsInt(), resp.body());
+        assertEquals(1, result.get("errors").getAsInt(), resp.body());
+        String reason = result.getAsJsonArray("details").get(0).getAsJsonObject().get("reason").getAsString();
+        assertTrue(reason.contains(expectedReason), "reason was: " + reason);
+        assertEquals(0, gson.fromJson(get("/books").body(), JsonArray.class).size());
+        return result;
+    }
+
+    @Test
+    void testCsvImportRejectsOutOfRangeRating() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus,rating\nBook,Author,FINISHED,7\n",
+            "Rating must be between 0.5 and 5");
+    }
+
+    @Test
+    void testCsvImportRejectsNonHalfStepRating() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus,rating\nBook,Author,FINISHED,3.3\n",
+            "Rating must be between 0.5 and 5");
+    }
+
+    @Test
+    void testCsvImportRejectsOutOfRangeGoodreadsRating() throws Exception {
+        importCsvExpectingOneError(
+            "Title,Author,My Rating,Exclusive Shelf\r\nDune,Frank Herbert,9,read\r\n",
+            "Rating must be between 0.5 and 5");
+    }
+
+    @Test
+    void testCsvImportGoodreadsZeroRatingMeansUnrated() throws Exception {
+        HttpResponse<String> resp = postCsv("/books/import",
+            "Title,Author,My Rating,Exclusive Shelf\r\nDune,Frank Herbert,0,to-read\r\n");
+        assertEquals(1, gson.fromJson(resp.body(), JsonObject.class).get("imported").getAsInt(), resp.body());
+    }
+
+    @Test
+    void testCsvImportRejectsOverlongTitle() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus\n" + "x".repeat(501) + ",Author,WANT_TO_READ\n",
+            "title exceeds maximum length of 500");
+    }
+
+    @Test
+    void testCsvImportRejectsOverlongReview() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus,review\nBook,Author,FINISHED," + "r".repeat(5001) + "\n",
+            "review exceeds maximum length of 5000");
+    }
+
+    @Test
+    void testCsvImportRejectsInvalidDate() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus,finishedAt\nBook,Author,FINISHED,15 Jan 2025\n",
+            "Invalid finishedAt date format");
+    }
+
+    @Test
+    void testCsvImportRejectsReadingProgressOver100() throws Exception {
+        importCsvExpectingOneError(
+            "title,author,readStatus,readingProgress\nBook,Author,READING,150\n",
+            "readingProgress must be between 0 and 100");
+    }
+
+    @Test
+    void testCsvImportReadingGetsStartedAtToday() throws Exception {
+        postCsv("/books/import", "title,author,readStatus\nBook,Author,READING\n");
+        JsonObject book = gson.fromJson(get("/books").body(), JsonArray.class).get(0).getAsJsonObject();
+        assertEquals(java.time.LocalDate.now().toString(), book.get("startedAt").getAsString());
+    }
+
+    @Test
+    void testCsvImportFinishedWithoutDatesGetsToday() throws Exception {
+        postCsv("/books/import", "title,author,readStatus\nBook,Author,FINISHED\n");
+        JsonObject book = gson.fromJson(get("/books").body(), JsonArray.class).get(0).getAsJsonObject();
+        String today = java.time.LocalDate.now().toString();
+        assertEquals(today, book.get("startedAt").getAsString());
+        assertEquals(today, book.get("finishedAt").getAsString());
+    }
+
+    @Test
+    void testCsvImportGoodreadsDateReadDoesNotInventStartDate() throws Exception {
+        postCsv("/books/import",
+            "Title,Author,Exclusive Shelf,Date Read\r\nDune,Frank Herbert,read,2025/01/15\r\n");
+        JsonObject book = gson.fromJson(get("/books").body(), JsonArray.class).get(0).getAsJsonObject();
+        assertEquals("2025-01-15", book.get("finishedAt").getAsString());
+        assertTrue(book.get("startedAt").isJsonNull(), book.toString());
+    }
+
+    @Test
+    void testCreateFinishedWithPastFinishedAtDoesNotSetStartedAtToToday() throws Exception {
+        JsonObject json = new JsonObject();
+        json.addProperty("title", "Dune");
+        json.addProperty("author", "Frank Herbert");
+        json.addProperty("readStatus", "FINISHED");
+        json.addProperty("finishedAt", "2025-01-15");
+        HttpResponse<String> resp = post("/books", json.toString());
+        assertEquals(201, resp.statusCode(), resp.body());
+        JsonObject body = gson.fromJson(resp.body(), JsonObject.class);
+        assertTrue(body.get("startedAt").isJsonNull(), resp.body());
+    }
+
+    @Test
+    void testUpdateToFinishedWithPastFinishedAtSucceeds() throws Exception {
+        String id = getIdFromResponse(post("/books", createBookJson("Dune", "Frank Herbert", "WANT_TO_READ")));
+        HttpResponse<String> resp = put("/books/" + id,
+            "{\"readStatus\":\"FINISHED\",\"finishedAt\":\"2025-01-15\"}");
+        assertEquals(200, resp.statusCode(), resp.body());
+        JsonObject body = gson.fromJson(resp.body(), JsonObject.class);
+        assertEquals("2025-01-15", body.get("finishedAt").getAsString());
+        assertTrue(body.get("startedAt").isJsonNull(), resp.body());
+    }
+
     @Test
     void testTransferEncodingRejected() throws Exception {
         try (Socket socket = new Socket("localhost", port)) {
