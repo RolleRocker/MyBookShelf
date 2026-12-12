@@ -25,15 +25,24 @@ public class OpenLibraryClient implements BookMetadataFetcher {
     private static final Logger logger = LoggerFactory.getLogger(OpenLibraryClient.class);
     private static final int MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
     private static final int MAX_JSON_SIZE = 1 * 1024 * 1024;  // 1 MB
+    /** Exact hosts images may come from, plus any {@code *.us.archive.org} mirror. */
     private static final Set<String> ALLOWED_IMAGE_HOSTS = Set.of(
-        "covers.openlibrary.org", "books.google.com"
+        "covers.openlibrary.org", "books.google.com", "archive.org"
     );
+    /** Open Library covers redirect twice: covers.openlibrary.org -> archive.org -> mirror. */
+    private static final int MAX_IMAGE_REDIRECTS = 3;
 
     private final HttpClient httpClient;
     private final String userAgent;
     private final String googleBooksApiKey;
+    private final ImageFetcher imageFetcher;
 
     public OpenLibraryClient() {
+        this(null);
+    }
+
+    /** @param imageFetcher replaces the HTTP image download (tests); null = real HTTP */
+    OpenLibraryClient(ImageFetcher imageFetcher) {
         this.httpClient = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -41,6 +50,7 @@ public class OpenLibraryClient implements BookMetadataFetcher {
         this.userAgent = "MyBookShelf/1.0 (personal project)";
         String key = System.getenv("GOOGLE_BOOKS_API_KEY");
         this.googleBooksApiKey = (key != null && !key.isEmpty()) ? key : null;
+        this.imageFetcher = imageFetcher != null ? imageFetcher : this::httpGetImage;
     }
 
     @Override
@@ -351,39 +361,33 @@ public class OpenLibraryClient implements BookMetadataFetcher {
             return null;
         }
 
-        HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create(imageUrl))
-            .header("User-Agent", userAgent)
-            .timeout(Duration.ofSeconds(10))
-            .GET()
-            .build();
-
-        HttpResponse<byte[]> response = httpClient.send(
-            request,
-            HttpResponse.BodyHandlers.ofByteArray()
-        );
-
-        // Follow one redirect if the Location passes the SSRF allowlist
-        if (response.statusCode() >= 300 && response.statusCode() < 400) {
-            String location = response.headers().firstValue("Location").orElse(null);
-            if (location == null || !isAllowedImageUrl(location)) {
-                logger.warn("Blocked redirect from image URL to untrusted location: {}", location);
+        // Follow redirects by hand so every hop is checked against the SSRF allowlist
+        URI uri = URI.create(imageUrl);
+        ImageFetcher.ImageResponse response = imageFetcher.get(uri);
+        for (int redirects = 0; response.status() >= 300 && response.status() < 400; redirects++) {
+            if (redirects == MAX_IMAGE_REDIRECTS) {
+                logger.warn("Too many redirects for image URL: {}", imageUrl);
                 return null;
             }
-            HttpRequest redirectRequest = HttpRequest.newBuilder()
-                .uri(URI.create(location))
-                .header("User-Agent", userAgent)
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build();
-            response = httpClient.send(redirectRequest, HttpResponse.BodyHandlers.ofByteArray());
+            URI next;
+            try {
+                next = response.location() == null ? null : uri.resolve(response.location());
+            } catch (IllegalArgumentException e) {
+                next = null;
+            }
+            if (next == null || !isAllowedImageUrl(next.toString())) {
+                logger.warn("Blocked redirect from image URL to untrusted location: {}", response.location());
+                return null;
+            }
+            uri = next;
+            response = imageFetcher.get(uri);
         }
 
-        if (response.statusCode() != 200) {
+        if (response.status() != 200) {
             return null;
         }
 
-        String contentType = response.headers().firstValue("content-type").orElse("");
+        String contentType = response.contentType() != null ? response.contentType() : "";
         if (!contentType.startsWith("image/")) {
             return null;
         }
@@ -393,6 +397,21 @@ public class OpenLibraryClient implements BookMetadataFetcher {
             return null;
         }
         return data;
+    }
+
+    private ImageFetcher.ImageResponse httpGetImage(URI uri) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(uri)
+            .header("User-Agent", userAgent)
+            .timeout(Duration.ofSeconds(10))
+            .GET()
+            .build();
+        HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        return new ImageFetcher.ImageResponse(
+            response.statusCode(),
+            response.headers().firstValue("Location").orElse(null),
+            response.headers().firstValue("content-type").orElse(null),
+            response.body());
     }
 
     // Merge two metadata objects. Primary (Open Library) wins; fallback fills gaps.
