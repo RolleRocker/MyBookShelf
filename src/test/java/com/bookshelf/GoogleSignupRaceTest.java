@@ -1,5 +1,6 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -55,7 +56,7 @@ public class GoogleSignupRaceTest {
 
     private AuthController controller(InMemoryUserRepository repo) {
         GoogleTokenVerifier verifier = new GoogleTokenVerifier(CLIENT_ID, Map.of(KID, (RSAPublicKey) keys.getPublic()));
-        return new AuthController(repo, jwt, verifier, CLIENT_ID, true);
+        return new AuthController(repo, jwt, new Pbkdf2PasswordHasher(), verifier, CLIENT_ID, true);
     }
 
     private static String credential(String sub, String email) throws Exception {

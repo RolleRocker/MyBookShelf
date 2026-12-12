@@ -2,21 +2,23 @@ package com.bookshelf.domain.service;
 
 import com.bookshelf.domain.exception.BookValidationException;
 import com.bookshelf.domain.model.Book;
-import com.bookshelf.domain.model.ReadStatus;
+import com.bookshelf.domain.port.out.BookEnricher;
 import com.bookshelf.domain.port.out.BookRepository;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Book rules shared by every inbound adapter (REST, CSV import, ...): validation,
- * rating scale and read-status date auto-fill. Adapters parse their input into a
- * {@link Book} and hand it here; nothing reaches the repository without passing
- * {@link #validate(Book)}.
+ * rating scale, read-status date auto-fill and when to enrich. Adapters parse their
+ * input into a {@link Book} and hand it here; nothing reaches the repository without
+ * passing {@link #validate(Book)}.
  */
 public class BookService {
 
@@ -33,9 +35,15 @@ public class BookService {
     private static final String RATING_ERROR = "Rating must be between 0.5 and 5 in 0.5 increments";
 
     private final BookRepository repository;
+    private final BookEnricher enricher;
 
-    public BookService(BookRepository repository) {
-        this.repository = repository;
+    /**
+     * @param enricher fills metadata from an external source; null disables enrichment
+     *        (tests, or no network), in which case books are still saved as given
+     */
+    public BookService(BookRepository repository, BookEnricher enricher) {
+        this.repository = Objects.requireNonNull(repository);
+        this.enricher = enricher;
     }
 
     /**
@@ -49,8 +57,20 @@ public class BookService {
         return internal;
     }
 
-    /** Validates, fills status dates and timestamps, and saves a new book. */
+    /** Validates and saves a new book, then enriches it right away if it has an ISBN. */
     public Book create(Book book) {
+        Book saved = importBook(book);
+        if (enricher != null && hasIsbn(saved)) {
+            enricher.enrichBookAsync(saved.getId(), saved.getIsbn());
+        }
+        return saved;
+    }
+
+    /**
+     * Validates and saves a new book without enriching it, for bulk imports: follow up
+     * with {@link #enrichInBackground(List)} so the external source is called rate-limited.
+     */
+    public Book importBook(Book book) {
         if (book.getReadStatus() != null) {
             applyStatusDates(book, book.getStartedAt() != null, book.getFinishedAt() != null);
         }
@@ -64,11 +84,60 @@ public class BookService {
         return repository.save(book);
     }
 
-    /** Validates an already-merged book and stores it. */
-    public Optional<Book> update(UUID id, Book book) {
+    /** Queues rate-limited enrichment for those of the given books that have an ISBN. */
+    public void enrichInBackground(List<Book> books) {
+        List<Book> withIsbn = books.stream().filter(BookService::hasIsbn).toList();
+        if (enricher != null && !withIsbn.isEmpty()) {
+            enricher.reEnrichAll(withIsbn);
+        }
+    }
+
+    /**
+     * Queues every book with an ISBN for rate-limited re-enrichment.
+     *
+     * @return how many books were queued
+     * @throws IllegalStateException if there is work but enrichment is disabled
+     */
+    public int reEnrichAll() {
+        List<Book> withIsbn = repository.findAll().stream().filter(BookService::hasIsbn).toList();
+        if (withIsbn.isEmpty()) return 0;
+        if (enricher == null) throw new IllegalStateException("Open Library service not available");
+        return enricher.reEnrichAll(withIsbn);
+    }
+
+    /**
+     * Stores a book the caller has already merged a partial update into.
+     *
+     * @param previousIsbn the ISBN before the update
+     * @param fieldsInRequest the fields the update set explicitly (including to null):
+     *        a read-status change fills or clears the dates not among them, and an ISBN
+     *        change clears the enriched fields not among them before re-enriching
+     */
+    public Optional<Book> update(UUID id, Book book, String previousIsbn, Set<String> fieldsInRequest) {
+        if (fieldsInRequest.contains("readStatus")) {
+            applyStatusDates(book, fieldsInRequest.contains("startedAt"), fieldsInRequest.contains("finishedAt"));
+        }
+
+        boolean reEnrich = enricher != null
+            && fieldsInRequest.contains("isbn")
+            && hasIsbn(book)
+            && !book.getIsbn().equals(previousIsbn);
+        if (reEnrich) {
+            // Metadata from the old ISBN would describe another edition; let enrichment refill it
+            if (!fieldsInRequest.contains("publisher")) book.setPublisher(null);
+            if (!fieldsInRequest.contains("publishDate")) book.setPublishDate(null);
+            if (!fieldsInRequest.contains("pageCount")) book.setPageCount(null);
+            if (!fieldsInRequest.contains("subjects")) book.setSubjects(null);
+            if (!fieldsInRequest.contains("coverUrl")) book.setCoverUrl(null);
+            book.setCoverData(null);
+        }
+
         validate(book);
         book.setUpdatedAt(Instant.now());
-        return repository.update(id, book);
+        Optional<Book> updated = repository.update(id, book);
+
+        if (reEnrich) enricher.enrichBookAsync(id, book.getIsbn());
+        return updated;
     }
 
     /**
@@ -76,7 +145,7 @@ public class BookService {
      * caller set explicitly is never touched. startedAt is only filled with today when
      * finishedAt is today too, so a book finished in the past never "starts" after it ended.
      */
-    public void applyStatusDates(Book book, boolean startedAtExplicit, boolean finishedAtExplicit) {
+    private void applyStatusDates(Book book, boolean startedAtExplicit, boolean finishedAtExplicit) {
         String today = LocalDate.now().toString();
         switch (book.getReadStatus()) {
             case READING -> {
@@ -101,7 +170,7 @@ public class BookService {
 
     /** Throws {@link BookValidationException} on the first rule the book breaks. */
     public void validate(Book book) {
-        boolean hasIsbn = book.getIsbn() != null && !book.getIsbn().isEmpty();
+        boolean hasIsbn = hasIsbn(book);
         if (!hasIsbn && isBlank(book.getTitle())) throw new BookValidationException("title is required");
         if (!hasIsbn && isBlank(book.getAuthor())) throw new BookValidationException("author is required");
         if (book.getReadStatus() == null) throw new BookValidationException("readStatus is required");
@@ -171,6 +240,10 @@ public class BookService {
         if (parsed.isAfter(LocalDate.now())) {
             throw new BookValidationException(field + " cannot be in the future");
         }
+    }
+
+    private static boolean hasIsbn(Book book) {
+        return book.getIsbn() != null && !book.getIsbn().isEmpty();
     }
 
     private static boolean isBlank(String s) {

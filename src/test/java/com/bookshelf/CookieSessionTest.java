@@ -1,5 +1,7 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
+import com.bookshelf.domain.service.BookService;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -48,9 +50,9 @@ public class CookieSessionTest {
         books = new InMemoryBookRepository();
         InMemoryShelfRepository shelves = new InMemoryShelfRepository(books);
         JwtUtil jwt = new JwtUtil("test-secret");
-        AuthController auth = new AuthController(new InMemoryUserRepository(), jwt);
+        AuthController auth = new AuthController(new InMemoryUserRepository(), jwt, new Pbkdf2PasswordHasher());
         Router router = App.createRouter(
-            new BookController(books, null, shelves), new BookStatsController(books), new BookCsvController(books, null),
+            new BookController(books, new BookService(books, null), shelves), new BookStatsController(books), new BookCsvController(books, new BookService(books, null)),
             new ShelfController(shelves, books), new McpController(books, shelves),
             new GoalController(new InMemoryGoalRepository(), books), auth);
         server = new HttpServer(0, router, App.createAuthMiddleware(jwt, null), InetAddress.getLoopbackAddress());

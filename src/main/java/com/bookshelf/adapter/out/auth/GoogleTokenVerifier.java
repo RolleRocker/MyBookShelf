@@ -1,5 +1,7 @@
 package com.bookshelf.adapter.out.auth;
 
+import com.bookshelf.domain.model.GoogleIdentity;
+import com.bookshelf.domain.port.out.GoogleIdentityVerifier;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -21,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Verifies Google ID tokens (RS256 JWTs) using Google's public JWKS keys.
  * No external dependencies — uses only JDK crypto and Gson.
  */
-public class GoogleTokenVerifier {
+public class GoogleTokenVerifier implements GoogleIdentityVerifier {
 
     private static final String GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
     private static final long KEY_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -45,27 +47,12 @@ public class GoogleTokenVerifier {
         this.useFixedKeys = true;
     }
 
-    public static class GoogleUserInfo {
-        private final String sub;
-        private final String email;
-        private final String name;
-
-        public GoogleUserInfo(String sub, String email, String name) {
-            this.sub = sub;
-            this.email = email;
-            this.name = name;
-        }
-
-        public String getSub() { return sub; }
-        public String getEmail() { return email; }
-        public String getName() { return name; }
-    }
-
     /**
      * Verifies a Google ID token and extracts user info.
-     * @return GoogleUserInfo if valid, null if invalid
+     * @return the identity if valid, null if invalid
      */
-    public GoogleUserInfo verify(String idToken) {
+    @Override
+    public GoogleIdentity verify(String idToken) {
         if (idToken == null || idToken.isBlank()) return null;
 
         String[] parts = idToken.split("\\.");
@@ -130,7 +117,7 @@ public class GoogleTokenVerifier {
                 ? payload.get("email").getAsString() : null;
             String name = payload.has("name") ? payload.get("name").getAsString() : null;
 
-            return new GoogleUserInfo(sub, email, name);
+            return new GoogleIdentity(sub, email, name);
         } catch (Exception e) {
             return null;
         }

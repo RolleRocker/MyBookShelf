@@ -1,6 +1,5 @@
 package com.bookshelf.adapter.in.http;
 
-import com.bookshelf.adapter.out.enrichment.BookEnrichmentService;
 import com.bookshelf.domain.exception.BookValidationException;
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.ReadStatus;
@@ -29,38 +28,17 @@ public class BookController {
 
     private final BookRepository repository;
     private final BookService bookService;
-    private final BookEnrichmentService openLibraryService;
     private final ShelfRepository shelfRepository;
     private final Gson gson;
 
-    public BookController(BookRepository repository) {
-        this(repository, null, null);
-    }
-
-    public BookController(
-        BookRepository repository,
-        BookEnrichmentService openLibraryService
-    ) {
-        this(repository, openLibraryService, null);
-    }
-
-    public BookController(
-        BookRepository repository,
-        BookEnrichmentService openLibraryService,
-        ShelfRepository shelfRepository
-    ) {
-        this(repository, new BookService(repository), openLibraryService, shelfRepository);
-    }
-
+    /** @param shelfRepository nullable; when set, deleted books are removed from shelves */
     public BookController(
         BookRepository repository,
         BookService bookService,
-        BookEnrichmentService openLibraryService,
         ShelfRepository shelfRepository
     ) {
         this.repository = repository;
-        this.bookService = bookService;
-        this.openLibraryService = openLibraryService;
+        this.bookService = java.util.Objects.requireNonNull(bookService);
         this.shelfRepository = shelfRepository;
         this.gson = GsonFactory.create();
     }
@@ -248,10 +226,6 @@ public class BookController {
             book.setFinishedAt(getStringField(json, "finishedAt"));
 
             bookService.create(book);
-
-            if (book.getIsbn() != null && openLibraryService != null) {
-                openLibraryService.enrichBookAsync(book.getId(), book.getIsbn());
-            }
             return HttpResponse.created(enrichBookJson(book).toString());
         } catch (BookValidationException | IllegalArgumentException e) {
             return HttpResponse.badRequest(e.getMessage());
@@ -287,7 +261,7 @@ public class BookController {
             ReadStatus readStatus = parseReadStatus(json);
             List<String> subjects = parseSubjects(json);
 
-            String oldIsbn = book.getIsbn();
+            String previousIsbn = book.getIsbn();
 
             // Partial update: only fields present in the JSON; explicit null clears
             if (json.has("title")) book.setTitle(getStringField(json, "title"));
@@ -303,34 +277,9 @@ public class BookController {
             if (json.has("subjects")) book.setSubjects(subjects);
             if (json.has("startedAt")) book.setStartedAt(getStringField(json, "startedAt"));
             if (json.has("finishedAt")) book.setFinishedAt(getStringField(json, "finishedAt"));
-            if (readStatus != null) {
-                book.setReadStatus(readStatus);
-                bookService.applyStatusDates(book, json.has("startedAt"), json.has("finishedAt"));
-            }
+            if (readStatus != null) book.setReadStatus(readStatus);
 
-            // ISBN changed: clear previously enriched fields (except those set in this
-            // request) so re-enrichment can fill them
-            String newIsbn = book.getIsbn();
-            boolean isbnChanged =
-                openLibraryService != null &&
-                json.has("isbn") &&
-                ((newIsbn == null && oldIsbn != null) ||
-                    (newIsbn != null && !newIsbn.equals(oldIsbn)));
-
-            if (isbnChanged && newIsbn != null) {
-                if (!json.has("publisher")) book.setPublisher(null);
-                if (!json.has("publishDate")) book.setPublishDate(null);
-                if (!json.has("pageCount")) book.setPageCount(null);
-                if (!json.has("subjects")) book.setSubjects(null);
-                if (!json.has("coverUrl")) book.setCoverUrl(null);
-                book.setCoverData(null);
-            }
-
-            bookService.update(id, book);
-
-            if (isbnChanged && newIsbn != null) {
-                openLibraryService.enrichBookAsync(id, newIsbn);
-            }
+            bookService.update(id, book, previousIsbn, json.keySet());
 
             return HttpResponse.ok(enrichBookJson(book).toString());
         } catch (BookValidationException | IllegalArgumentException e) {
@@ -361,24 +310,10 @@ public class BookController {
 
     public HttpResponse handleReEnrich(HttpRequest request) {
         try {
-            List<Book> booksWithIsbn = repository
-                .findAll()
-                .stream()
-                .filter(b -> b.getIsbn() != null && !b.getIsbn().isEmpty())
-                .toList();
-
-            if (booksWithIsbn.isEmpty()) {
-                return HttpResponse.accepted("{\"queued\":0}");
-            }
-
-            if (openLibraryService == null) {
-                return HttpResponse.internalServerError(
-                    "Open Library service not available"
-                );
-            }
-
-            int queued = openLibraryService.reEnrichAll(booksWithIsbn);
+            int queued = bookService.reEnrichAll();
             return HttpResponse.accepted("{\"queued\":" + queued + "}");
+        } catch (IllegalStateException e) {
+            return HttpResponse.internalServerError(e.getMessage());
         } catch (RuntimeException e) {
             logger.error("Error in handleReEnrich", e);
             return HttpResponse.internalServerError("Internal server error");

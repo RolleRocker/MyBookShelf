@@ -13,7 +13,7 @@ import java.util.UUID;
 
 final class BookRowMapper {
 
-    private static final Gson gson = com.bookshelf.adapter.in.http.GsonFactory.create();
+    private static final Gson gson = new Gson(); // subjects column: JSON array of strings
 
     private BookRowMapper() {}
 

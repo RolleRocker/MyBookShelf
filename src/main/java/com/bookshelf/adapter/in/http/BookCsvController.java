@@ -1,6 +1,5 @@
 package com.bookshelf.adapter.in.http;
 
-import com.bookshelf.adapter.out.enrichment.BookEnrichmentService;
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.port.out.BookRepository;
@@ -17,7 +16,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 public class BookCsvController {
 
@@ -31,21 +29,11 @@ public class BookCsvController {
 
     private final BookRepository repository;
     private final BookService bookService;
-    private final BookEnrichmentService openLibraryService;
     private final Gson gson = GsonFactory.create();
 
-    public BookCsvController(BookRepository repository, BookEnrichmentService openLibraryService) {
-        this(repository, new BookService(repository), openLibraryService);
-    }
-
-    public BookCsvController(
-        BookRepository repository,
-        BookService bookService,
-        BookEnrichmentService openLibraryService
-    ) {
+    public BookCsvController(BookRepository repository, BookService bookService) {
         this.repository = repository;
-        this.bookService = bookService;
-        this.openLibraryService = openLibraryService;
+        this.bookService = java.util.Objects.requireNonNull(bookService);
     }
 
     public HttpResponse handleExportBooks(HttpRequest request) {
@@ -148,7 +136,7 @@ public class BookCsvController {
                     book.setReadStatus(ReadStatus.WANT_TO_READ);
                 }
                 // Same rules as POST /books: validation, rating scale, status dates
-                bookService.create(book);
+                bookService.importBook(book);
                 importedBooks.add(book);
                 imported++;
             } catch (Exception e) {
@@ -160,15 +148,8 @@ public class BookCsvController {
             }
         }
 
-        // Trigger enrichment for imported books with ISBNs
-        if (openLibraryService != null && !importedBooks.isEmpty()) {
-            List<Book> booksWithIsbn = importedBooks.stream()
-                .filter(b -> b.getIsbn() != null && !b.getIsbn().isEmpty())
-                .collect(Collectors.toList());
-            if (!booksWithIsbn.isEmpty()) {
-                openLibraryService.reEnrichAll(booksWithIsbn);
-            }
-        }
+        // One rate-limited batch rather than a burst of requests per imported book
+        bookService.enrichInBackground(importedBooks);
 
         JsonObject result = new JsonObject();
         result.addProperty("imported", imported);

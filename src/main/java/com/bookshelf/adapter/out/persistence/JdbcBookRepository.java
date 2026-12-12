@@ -17,7 +17,7 @@ import java.util.UUID;
 public class JdbcBookRepository implements BookRepository {
 
     private final DataSource dataSource;
-    private final Gson gson = com.bookshelf.adapter.in.http.GsonFactory.create();
+    private final Gson gson = new Gson(); // subjects column: JSON array of strings
 
     public JdbcBookRepository(DataSource dataSource) {
         this.dataSource = dataSource;
@@ -234,7 +234,7 @@ public class JdbcBookRepository implements BookRepository {
     }
 
     @Override
-    public void updateFromOpenLibrary(UUID bookId, BookMetadata metadata, byte[] coverData) {
+    public void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData) {
         String sql = """
                 UPDATE books SET
                     title = COALESCE(title, ?),
@@ -276,17 +276,6 @@ public class JdbcBookRepository implements BookRepository {
             stmt.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException("Failed to update book from Open Library", e);
-        }
-    }
-
-    @Override
-    public void clear() {
-        String sql = "DELETE FROM books";
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to clear books", e);
         }
     }
 

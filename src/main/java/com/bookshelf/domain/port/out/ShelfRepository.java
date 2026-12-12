@@ -22,5 +22,4 @@ public interface ShelfRepository {
     int getMaxBookPosition(UUID shelfId);
     void renumberShelfPositions();
     void removeBookFromAllShelves(UUID bookId);
-    void clear();
 }

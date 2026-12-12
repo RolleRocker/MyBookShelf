@@ -92,7 +92,7 @@ public class InMemoryBookRepository implements BookRepository {
     }
 
     @Override
-    public void updateFromOpenLibrary(UUID bookId, BookMetadata metadata, byte[] coverData) {
+    public void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData) {
         Book book = store.get(bookId);
         if (book == null) return;
 
@@ -128,7 +128,7 @@ public class InMemoryBookRepository implements BookRepository {
         book.setUpdatedAt(Instant.now());
     }
 
-    @Override
+    /** Test helper: empties the store between tests. */
     public void clear() {
         store.clear();
     }

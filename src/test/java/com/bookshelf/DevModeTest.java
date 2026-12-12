@@ -1,5 +1,7 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
+import com.bookshelf.domain.service.BookService;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -44,11 +46,11 @@ public class DevModeTest {
         InMemoryBookRepository books = new InMemoryBookRepository();
         InMemoryShelfRepository shelves = new InMemoryShelfRepository(books);
         AuthController authController = new AuthController(
-            new InMemoryUserRepository(), new JwtUtil("test-secret"), null, null, false, false);
+            new InMemoryUserRepository(), new JwtUtil("test-secret"), new Pbkdf2PasswordHasher(), null, null, false, false);
         Router router = App.createRouter(
-            new BookController(books, null, shelves),
+            new BookController(books, new BookService(books, null), shelves),
             new BookStatsController(books),
-            new BookCsvController(books, null),
+            new BookCsvController(books, new BookService(books, null)),
             new ShelfController(shelves, books),
             new McpController(books, shelves),
             new GoalController(new InMemoryGoalRepository(), books),
@@ -158,7 +160,7 @@ public class DevModeTest {
 
     @Test
     void authIsRequiredByDefault() {
-        AuthController normal = new AuthController(new InMemoryUserRepository(), new JwtUtil("test-secret"));
+        AuthController normal = new AuthController(new InMemoryUserRepository(), new JwtUtil("test-secret"), new Pbkdf2PasswordHasher());
         String body = normal.handleGetAuthConfig(
             new com.bookshelf.framework.http.HttpRequest("GET", "/auth/config",
                 new java.util.HashMap<>(), new java.util.HashMap<>(), null)).getBody();

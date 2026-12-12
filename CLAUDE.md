@@ -17,11 +17,12 @@ docker compose down -v           # Stop and remove data volumes
 
 ## Architecture
 
-**Hexagonal architecture** (ports & adapters) under `com.bookshelf`: `domain/` (models, `port/out` interfaces, exceptions), `adapter/in` (http, mcp), `adapter/out` (persistence, enrichment, auth), `framework/http` (hand-built server). `InMemory*Repository` for tests, `Jdbc*Repository` for production.
+**Hexagonal architecture** (ports & adapters) under `com.bookshelf`: `domain/` (models, `port/out` interfaces, exceptions, `service/BookService`), `adapter/in` (http, mcp), `adapter/out` (persistence, enrichment, auth), `framework/http` (hand-built server). `InMemory*Repository` for tests, `Jdbc*Repository` for production.
 
 ### Dependency Rules
+Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - **`domain`** depends on NOTHING — pure Java, no imports from adapter/framework
-- **`adapter`** depends on `domain` (ports) and `framework` (HTTP types)
+- **`adapter`** depends on `domain` (ports) and `framework` (HTTP types). `adapter/in` never uses `adapter/out` (and vice versa): go through a port
 - **`framework`** depends on `domain` only for `AuthMiddleware` → `TokenService`
 - **`App.java`** is the composition root — depends on all layers
 
@@ -36,6 +37,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-fi
 
 ## Key Design Decisions
 
+- **Book rules live in `BookService`** — validation, rating scale, status dates, when to enrich. Every inbound adapter (REST, CSV import) goes through it; controllers only parse input into a `Book`
 - **PUT = partial update** — only fields present are overwritten; missing fields unchanged; explicit `null` clears
 - **Gson via `GsonFactory` singleton** — `serializeNulls()`, custom `Instant` serializer (ISO-8601). All controllers share this instance
 - **Rating** — half-star scale 0.5–5.0 in 0.5 steps. Stored internally as Integer 0–10 (doubled). `0` = not rated (default, cannot be explicitly set). `rating`/`pageCount`/`readingProgress` use boxed `Integer` for nullable partial updates

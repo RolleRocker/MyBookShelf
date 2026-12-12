@@ -185,7 +185,7 @@ public class InMemoryShelfRepository implements ShelfRepository {
         }
     }
 
-    @Override
+    /** Test helper: empties the store between tests. */
     public void clear() {
         shelves.clear();
         shelfBooks.clear();

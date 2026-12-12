@@ -1,9 +1,10 @@
 package com.bookshelf.adapter.in.http;
 
-import com.bookshelf.adapter.out.auth.GoogleTokenVerifier;
-import com.bookshelf.adapter.out.auth.PasswordUtil;
 import com.bookshelf.domain.exception.DuplicateUserException;
 import com.bookshelf.domain.model.User;
+import com.bookshelf.domain.model.GoogleIdentity;
+import com.bookshelf.domain.port.out.GoogleIdentityVerifier;
+import com.bookshelf.domain.port.out.PasswordHasher;
 import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.framework.http.HttpRequest;
@@ -23,7 +24,8 @@ public class AuthController {
 
     private final UserRepository userRepository;
     private final TokenService tokenService;
-    private final GoogleTokenVerifier googleTokenVerifier;
+    private final PasswordHasher passwordHasher;
+    private final GoogleIdentityVerifier googleVerifier;
     private final String googleClientId;
     private final boolean registrationEnabled;
     private final boolean authRequired;
@@ -32,14 +34,16 @@ public class AuthController {
     static final String REGISTRATION_CLOSED_MESSAGE = "registration is disabled";
 
     /** Convenience constructor with open registration (used by tests). */
-    public AuthController(UserRepository userRepository, TokenService tokenService) {
-        this(userRepository, tokenService, null, null, true);
+    public AuthController(UserRepository userRepository, TokenService tokenService,
+                          PasswordHasher passwordHasher) {
+        this(userRepository, tokenService, passwordHasher, null, null, true);
     }
 
     /** Convenience constructor with open registration (used by tests). */
     public AuthController(UserRepository userRepository, TokenService tokenService,
-                          GoogleTokenVerifier googleTokenVerifier, String googleClientId) {
-        this(userRepository, tokenService, googleTokenVerifier, googleClientId, true);
+                          PasswordHasher passwordHasher,
+                          GoogleIdentityVerifier googleVerifier, String googleClientId) {
+        this(userRepository, tokenService, passwordHasher, googleVerifier, googleClientId, true);
     }
 
     /**
@@ -48,9 +52,11 @@ public class AuthController {
      *        the instance and everyone after is refused. Existing users can always log in.
      */
     public AuthController(UserRepository userRepository, TokenService tokenService,
-                          GoogleTokenVerifier googleTokenVerifier, String googleClientId,
+                          PasswordHasher passwordHasher,
+                          GoogleIdentityVerifier googleVerifier, String googleClientId,
                           boolean registrationEnabled) {
-        this(userRepository, tokenService, googleTokenVerifier, googleClientId, registrationEnabled, true);
+        this(userRepository, tokenService, passwordHasher, googleVerifier, googleClientId,
+            registrationEnabled, true);
     }
 
     /**
@@ -58,12 +64,14 @@ public class AuthController {
      *        reported by {@code GET /auth/config} so the frontend can skip the login page.
      */
     public AuthController(UserRepository userRepository, TokenService tokenService,
-                          GoogleTokenVerifier googleTokenVerifier, String googleClientId,
+                          PasswordHasher passwordHasher,
+                          GoogleIdentityVerifier googleVerifier, String googleClientId,
                           boolean registrationEnabled, boolean authRequired) {
         this.authRequired = authRequired;
         this.userRepository = userRepository;
         this.tokenService = tokenService;
-        this.googleTokenVerifier = googleTokenVerifier;
+        this.passwordHasher = java.util.Objects.requireNonNull(passwordHasher);
+        this.googleVerifier = googleVerifier;
         this.googleClientId = googleClientId;
         this.registrationEnabled = registrationEnabled;
     }
@@ -106,8 +114,8 @@ public class AuthController {
             return HttpResponse.conflict("username already exists");
         }
 
-        String salt = PasswordUtil.generateSalt();
-        String hash = PasswordUtil.hashPassword(password, salt);
+        String salt = passwordHasher.newSalt();
+        String hash = passwordHasher.hash(password, salt);
 
         User user = new User();
         user.setId(UUID.randomUUID());
@@ -142,7 +150,7 @@ public class AuthController {
         // Always run the (slow) hash, even for unknown users and Google-only accounts without a
         // password, so the response time and status don't reveal whether a username exists.
         User user = userRepository.findByUsername(username).orElse(null);
-        boolean passwordOk = PasswordUtil.verifyPassword(password,
+        boolean passwordOk = passwordHasher.matches(password,
             user == null ? null : user.getSalt(),
             user == null ? null : user.getPasswordHash());
         if (user == null || !passwordOk) {
@@ -154,7 +162,7 @@ public class AuthController {
     }
 
     public HttpResponse handleGoogleLogin(HttpRequest request) {
-        if (googleTokenVerifier == null) {
+        if (googleVerifier == null) {
             return HttpResponse.badRequest("Google login is not configured");
         }
 
@@ -167,13 +175,13 @@ public class AuthController {
             return HttpResponse.badRequest("credential is required");
         }
 
-        GoogleTokenVerifier.GoogleUserInfo googleUser = googleTokenVerifier.verify(credential);
+        GoogleIdentity googleUser = googleVerifier.verify(credential);
         if (googleUser == null) {
             return HttpResponse.badRequest("invalid Google token");
         }
 
         // Look up existing user by Google ID
-        var existingUser = userRepository.findByGoogleId(googleUser.getSub());
+        var existingUser = userRepository.findByGoogleId(googleUser.sub());
         if (existingUser.isPresent()) {
             User user = existingUser.get();
             String token = tokenService.createToken(user.getId(), user.getUsername());
@@ -190,14 +198,14 @@ public class AuthController {
         for (int attempt = 0; attempt < GOOGLE_SIGNUP_ATTEMPTS; attempt++) {
             User user = new User();
             user.setId(UUID.randomUUID());
-            user.setUsername(deriveUsername(googleUser.getEmail(), googleUser.getName()));
-            user.setGoogleId(googleUser.getSub());
-            user.setEmail(googleUser.getEmail());
+            user.setUsername(deriveUsername(googleUser.email(), googleUser.name()));
+            user.setGoogleId(googleUser.sub());
+            user.setEmail(googleUser.email());
             user.setCreatedAt(Instant.now());
             try {
                 userRepository.save(user);
             } catch (DuplicateUserException e) {
-                var created = userRepository.findByGoogleId(googleUser.getSub());
+                var created = userRepository.findByGoogleId(googleUser.sub());
                 if (created.isPresent()) {
                     User existing = created.get();
                     String token = tokenService.createToken(existing.getId(), existing.getUsername());

@@ -11,5 +11,4 @@ public interface GoalRepository {
     ReadingGoal save(ReadingGoal goal);
     Optional<ReadingGoal> update(int year, int newTarget);
     boolean delete(int year);
-    void clear();
 }

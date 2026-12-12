@@ -1,5 +1,6 @@
 package com.bookshelf;
 
+import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.in.http.AuthController;
@@ -52,7 +53,7 @@ public class RegistrationTest {
     }
 
     private AuthController controller(boolean registrationEnabled) {
-        return new AuthController(users, jwtUtil, verifier, CLIENT_ID, registrationEnabled);
+        return new AuthController(users, jwtUtil, new Pbkdf2PasswordHasher(), verifier, CLIENT_ID, registrationEnabled);
     }
 
     private static HttpRequest post(String path, String body) {
@@ -149,7 +150,7 @@ public class RegistrationTest {
 
     @Test
     void convenienceConstructorKeepsRegistrationOpen() {
-        AuthController ac = new AuthController(users, jwtUtil);
+        AuthController ac = new AuthController(users, jwtUtil, new Pbkdf2PasswordHasher());
         ac.handleRegister(post("/auth/register", credentials("alice")));
         assertEquals(201, ac.handleRegister(post("/auth/register", credentials("bob"))).getStatusCode());
     }

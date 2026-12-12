@@ -2,6 +2,7 @@ package com.bookshelf.adapter.out.enrichment;
 
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.BookMetadata;
+import com.bookshelf.domain.port.out.BookEnricher;
 import com.bookshelf.domain.port.out.BookMetadataFetcher;
 import com.bookshelf.domain.port.out.BookRepository;
 
@@ -14,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-public class BookEnrichmentService {
+public class BookEnrichmentService implements BookEnricher {
 
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(BookEnrichmentService.class);
 
@@ -30,6 +31,7 @@ public class BookEnrichmentService {
         this.executor = Executors.newSingleThreadExecutor();
     }
 
+    @Override
     public void enrichBookAsync(UUID bookId, String isbn) {
         executor.submit(() -> {
             try {
@@ -40,13 +42,14 @@ public class BookEnrichmentService {
                     coverData = fetcher.fetchCoverByUrl(metadata.getCoverUrl());
                 }
 
-                repository.updateFromOpenLibrary(bookId, metadata, coverData);
+                repository.applyMetadata(bookId, metadata, coverData);
             } catch (Exception e) {
                 logger.error("Enrichment failed for ISBN {}", isbn, e);
             }
         });
     }
 
+    @Override
     public int reEnrichAll(List<Book> books) {
         // Sort: null-title first (stuck books), then by createdAt
         List<Book> sorted = new ArrayList<>(books);
@@ -73,7 +76,7 @@ public class BookEnrichmentService {
                         coverData = fetcher.fetchCoverByUrl(metadata.getCoverUrl());
                     }
 
-                    repository.updateFromOpenLibrary(
+                    repository.applyMetadata(
                         book.getId(),
                         metadata,
                         coverData
