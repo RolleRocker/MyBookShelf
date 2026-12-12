@@ -34,6 +34,9 @@ public class RequestLogger {
                 logger.error(message);
             } else if (status >= 400) {
                 logger.warn(message);
+            } else if ("GET".equals(method) && "/health".equals(path)) {
+                // Docker polls this every 10 s; keep successes out of the default (INFO) log
+                logger.debug(message);
             } else {
                 logger.info(message);
             }
