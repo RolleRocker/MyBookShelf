@@ -17,7 +17,9 @@ services:
       MCP_API_KEY: ${MCP_API_KEY:-}
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
     healthcheck:
-      test: ["CMD-SHELL", "timeout 2 bash -c 'echo > /dev/tcp/localhost/8080' || exit 1"]
+      # A real HTTP request: proves the server answers, not just that the port is open.
+      # 127.0.0.1 because dev mode (LocalOnlyGuard) accepts only loopback Host headers.
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "-o", "/dev/null", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 3
