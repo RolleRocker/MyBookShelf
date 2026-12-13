@@ -1,7 +1,12 @@
 FROM eclipse-temurin:17-jdk AS build
 WORKDIR /app
-COPY . .
-RUN chmod +x gradlew && ./gradlew shadowJar --no-daemon
+# Build files first: this layer (Gradle + all dependencies) stays cached until they change,
+# so a code-only change rebuilds in seconds instead of re-downloading everything
+COPY gradlew settings.gradle build.gradle ./
+COPY gradle/ gradle/
+RUN chmod +x gradlew && ./gradlew dependencies --no-daemon -q > /dev/null
+COPY src/ src/
+RUN ./gradlew shadowJar --no-daemon
 
 FROM eclipse-temurin:17-jre
 WORKDIR /app

@@ -12,7 +12,7 @@ A personal bookshelf REST API built from scratch in Java 17+ using only `java.ne
 ./gradlew runDev                 # Run with AUTH_DISABLED=true (no login, 127.0.0.1 only)
 ./gradlew integrationTest        # OpenLibraryTest only (live network)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d  # Dev mode in Docker (no login, 127.0.0.1 only)
-docker compose down -v           # Stop and remove data volumes
+docker compose down              # Stop (the pgdata volume is external: even `down -v` keeps the books)
 ```
 
 ## Architecture

@@ -1,7 +1,10 @@
+# Fixed project name, so container names don't depend on the folder the repo is cloned into
+name: mybookshelf
+
 services:
   app:
     build: .
-    restart: always
+    restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
@@ -9,7 +12,7 @@ services:
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-bookshelf}
       DB_USER: ${DB_USER:-bookshelf}
-      DB_PASS: ${DB_PASS:-bookshelf}
+      DB_PASS: ${DB_PASS:-bookshelf}  # same variable as the db service below
       APP_PORT: "8080"
       GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-}
@@ -29,20 +32,26 @@ services:
         condition: service_healthy
   db:
     image: postgres:16-alpine
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-bookshelf}
       POSTGRES_USER: ${DB_USER:-bookshelf}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bookshelf}
+      # Applied only when the database is first created; changing it later needs ALTER USER
+      POSTGRES_PASSWORD: ${DB_PASS:-bookshelf}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "bookshelf"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
       retries: 5
 
 volumes:
+  # External, so `docker compose down -v` cannot delete your books. Create it once on
+  # a new machine:  docker volume create mybookshelf_pgdata
+  # To really wipe the data:  docker compose down && docker volume rm mybookshelf_pgdata
   pgdata:
+    external: true
+    name: mybookshelf_pgdata

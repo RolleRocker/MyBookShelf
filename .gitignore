@@ -4,6 +4,7 @@ build/
 !.claude/rules/
 covers/
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 .classpath
 .project
 .settings/
