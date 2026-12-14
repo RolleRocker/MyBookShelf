@@ -18,19 +18,24 @@ class BookServiceTest {
     private static final String DUNE_ISBN = "9780441013593";
     private static final String NEUROMANCER_ISBN = "9780441569595";
 
-    /** Records what the service asked to enrich instead of calling Open Library. */
+    private static final String AUDIBLE_COVER = "https://m.media-amazon.com/images/I/51xXkcoDpzL._SL500_.jpg";
+
+    /**
+     * Records what the service asked to enrich instead of calling Open Library: the ISBN,
+     * or for a book without one, the cover URL.
+     */
     private static class RecordingEnricher implements BookEnricher {
         final List<String> single = new ArrayList<>();
         final List<List<String>> batches = new ArrayList<>();
 
         @Override
-        public void enrichBookAsync(UUID bookId, String isbn) {
-            single.add(isbn);
+        public void enrichBookAsync(UUID bookId, String isbn, String coverUrl) {
+            single.add(isbn != null ? isbn : coverUrl);
         }
 
         @Override
         public int reEnrichAll(List<Book> books) {
-            batches.add(books.stream().map(Book::getIsbn).toList());
+            batches.add(books.stream().map(b -> b.getIsbn() != null ? b.getIsbn() : b.getCoverUrl()).toList());
             return books.size();
         }
     }
@@ -80,6 +85,14 @@ class BookServiceTest {
     }
 
     @Test
+    void createWithCoverUrlButNoIsbnQueuesCoverDownload() {
+        Book audiobook = book("Dune", null);
+        audiobook.setCoverUrl(AUDIBLE_COVER);
+        service.create(audiobook);
+        assertEquals(List.of(AUDIBLE_COVER), enricher.single);
+    }
+
+    @Test
     void importBookSavesWithoutEnrichingOneByOne() {
         service.importBook(book("Dune", DUNE_ISBN));
         assertEquals(1, repository.findAll().size());
@@ -92,6 +105,19 @@ class BookServiceTest {
         Book noIsbn = service.importBook(book("Untitled", null));
         service.enrichInBackground(List.of(dune, noIsbn));
         assertEquals(List.of(List.of(DUNE_ISBN)), enricher.batches);
+    }
+
+    @Test
+    void enrichInBackgroundIncludesBooksWithOnlyACoverUrl() {
+        Book dune = service.importBook(book("Dune", DUNE_ISBN));
+        Book audiobook = book("Audiobook", null);
+        audiobook.setCoverUrl(AUDIBLE_COVER);
+        audiobook = service.importBook(audiobook);
+        Book bare = service.importBook(book("Untitled", null));
+
+        service.enrichInBackground(List.of(dune, audiobook, bare));
+
+        assertEquals(List.of(List.of(DUNE_ISBN, AUDIBLE_COVER)), enricher.batches);
     }
 
     @Test

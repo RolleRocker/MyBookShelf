@@ -10,8 +10,14 @@ import java.util.UUID;
  */
 public interface BookEnricher {
 
-    /** Enriches one book as soon as possible. */
-    void enrichBookAsync(UUID bookId, String isbn);
+    /**
+     * Enriches one book as soon as possible.
+     *
+     * @param isbn looked up for metadata and cover; may be null
+     * @param coverUrl the book's own cover URL, downloaded when the ISBN gives no cover
+     *        (e.g. an imported audiobook without ISBN); may be null
+     */
+    void enrichBookAsync(UUID bookId, String isbn, String coverUrl);
 
     /** Enriches many books one after another, rate-limited; returns how many were queued. */
     int reEnrichAll(List<Book> books);
