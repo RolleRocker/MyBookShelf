@@ -27,7 +27,8 @@ public class OpenLibraryClient implements BookMetadataFetcher {
     private static final int MAX_JSON_SIZE = 1 * 1024 * 1024;  // 1 MB
     /** Exact hosts images may come from, plus any {@code *.us.archive.org} mirror. */
     private static final Set<String> ALLOWED_IMAGE_HOSTS = Set.of(
-        "covers.openlibrary.org", "books.google.com", "archive.org"
+        "covers.openlibrary.org", "books.google.com", "archive.org",
+        "m.media-amazon.com" // Audible covers, from imported audiobooks
     );
     /** Open Library covers redirect twice: covers.openlibrary.org -> archive.org -> mirror. */
     private static final int MAX_IMAGE_REDIRECTS = 3;

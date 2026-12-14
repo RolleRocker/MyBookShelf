@@ -131,6 +131,14 @@ class CoverDownloadTest {
     }
 
     @Test
+    void allowsAudibleCoverHost() {
+        String audible = "https://m.media-amazon.com/images/I/51xXkcoDpzL._SL500_.jpg";
+        ScriptedFetcher fetcher = new ScriptedFetcher().image(audible);
+
+        assertArrayEquals(JPEG, new OpenLibraryClient(fetcher).fetchCoverByUrl(audible));
+    }
+
+    @Test
     void blocksUntrustedStartingUrl() {
         ScriptedFetcher fetcher = new ScriptedFetcher();
 

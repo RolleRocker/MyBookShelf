@@ -57,11 +57,14 @@ public class BookService {
         return internal;
     }
 
-    /** Validates and saves a new book, then enriches it right away if it has an ISBN. */
+    /**
+     * Validates and saves a new book, then enriches it right away if it has an ISBN or a
+     * cover URL to download.
+     */
     public Book create(Book book) {
         Book saved = importBook(book);
-        if (enricher != null && hasIsbn(saved)) {
-            enricher.enrichBookAsync(saved.getId(), saved.getIsbn());
+        if (enricher != null && canEnrich(saved)) {
+            enricher.enrichBookAsync(saved.getId(), saved.getIsbn(), saved.getCoverUrl());
         }
         return saved;
     }
@@ -84,11 +87,11 @@ public class BookService {
         return repository.save(book);
     }
 
-    /** Queues rate-limited enrichment for those of the given books that have an ISBN. */
+    /** Queues rate-limited enrichment for those of the given books that have an ISBN or a cover URL. */
     public void enrichInBackground(List<Book> books) {
-        List<Book> withIsbn = books.stream().filter(BookService::hasIsbn).toList();
-        if (enricher != null && !withIsbn.isEmpty()) {
-            enricher.reEnrichAll(withIsbn);
+        List<Book> enrichable = books.stream().filter(BookService::canEnrich).toList();
+        if (enricher != null && !enrichable.isEmpty()) {
+            enricher.reEnrichAll(enrichable);
         }
     }
 
@@ -136,7 +139,7 @@ public class BookService {
         book.setUpdatedAt(Instant.now());
         Optional<Book> updated = repository.update(id, book);
 
-        if (reEnrich) enricher.enrichBookAsync(id, book.getIsbn());
+        if (reEnrich) enricher.enrichBookAsync(id, book.getIsbn(), book.getCoverUrl());
         return updated;
     }
 
@@ -244,6 +247,11 @@ public class BookService {
 
     private static boolean hasIsbn(Book book) {
         return book.getIsbn() != null && !book.getIsbn().isEmpty();
+    }
+
+    /** An ISBN gives metadata and a cover; a cover URL alone still gives a cover. */
+    private static boolean canEnrich(Book book) {
+        return hasIsbn(book) || (book.getCoverUrl() != null && !book.getCoverUrl().isBlank());
     }
 
     private static boolean isBlank(String s) {
