@@ -54,10 +54,13 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 ```bash
 git clone https://github.com/RolleRocker/MyBookShelf.git
 cd MyBookShelf
+docker volume create mybookshelf_pgdata   # first time only: holds your books
 docker compose up --build
 ```
 
 The app will be available at **http://localhost:8080**.
+
+The database volume is *external*, so `docker compose down -v` can't delete your books. To wipe them deliberately: `docker compose down && docker volume rm mybookshelf_pgdata`.
 
 ### Run from source
 
