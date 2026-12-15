@@ -1595,6 +1595,22 @@ public class BookApiTest {
     }
 
     @Test
+    void createKeepsCoverUrlSoTheCoverCanBeDownloaded() throws Exception {
+        String url = "https://m.media-amazon.com/images/I/51E--uFAynL._SL500_.jpg";
+        var res = post("/books", "{\"title\":\"C\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"coverUrl\":\"" + url + "\"}");
+        assertEquals(201, res.statusCode(), res.body());
+        String id = JsonParser.parseString(res.body()).getAsJsonObject().get("id").getAsString();
+        var stored = JsonParser.parseString(get("/books/" + id).body()).getAsJsonObject();
+        assertEquals(url, stored.get("coverUrl").getAsString());
+    }
+
+    @Test
+    void createRejectsOverlongCoverUrl() throws Exception {
+        String url = "https://m.media-amazon.com/" + "a".repeat(2100);
+        assertEquals(400, post("/books", "{\"title\":\"C\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"coverUrl\":\"" + url + "\"}").statusCode());
+    }
+
+    @Test
     void purchasedAtIsValidated() throws Exception {
         assertEquals(400, post("/books", "{\"title\":\"P\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"2099-01-01\"}").statusCode());
         assertEquals(400, post("/books", "{\"title\":\"P\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"06-05-2024\"}").statusCode());

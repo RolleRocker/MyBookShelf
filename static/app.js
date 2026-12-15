@@ -274,9 +274,13 @@ function setSeriesFilter(name) {
   refreshCurrentView();
 }
 
+// Audible Plus titles (included with the membership, not bought) carry this tag
+const PLUS_TAG = "Audible Plus";
+
 function createBookCard(book) {
   const card = document.createElement("div");
-  card.className = `book-card${book.readStatus === "DNF" ? " dnf" : ""}`;
+  const isPlus = Array.isArray(book.subjects) && book.subjects.includes(PLUS_TAG);
+  card.className = `book-card${book.readStatus === "DNF" ? " dnf" : ""}${isPlus ? " plus-title" : ""}`;
   card.dataset.id = book.id;
   card.setAttribute("draggable", "true");
   card.style.animationDelay = `${Math.random() * 0.15}s`;
@@ -330,7 +334,7 @@ function createBookCard(book) {
                     .slice(0, 4)
                     .map(
                       (s) =>
-                        `<button class="subject-tag${currentSubjectFilter && s.toLowerCase() === currentSubjectFilter.toLowerCase() ? " active-filter" : ""}" data-subject="${escapeHtml(s)}" type="button" title="Filter by ${escapeHtml(s)}">${escapeHtml(s)}</button>`,
+                        `<button class="subject-tag${s === PLUS_TAG ? " plus" : ""}${currentSubjectFilter && s.toLowerCase() === currentSubjectFilter.toLowerCase() ? " active-filter" : ""}" data-subject="${escapeHtml(s)}" type="button" title="Filter by ${escapeHtml(s)}">${escapeHtml(s)}</button>`,
                     )
                     .join("")}</div>`
                 : ""
@@ -412,6 +416,10 @@ function getSortedBooks(books) {
   const asc = dir !== "desc";
   return [...books].sort((a, b) => {
     let av, bv;
+    if (field === "purchased") {
+      // Books without a purchase date (e.g. Audible Plus titles) stay last in both directions
+      if (!a.purchasedAt || !b.purchasedAt) return (!a.purchasedAt) - (!b.purchasedAt);
+    }
     if (field === "title") {
       av = (a.title || "").toLowerCase();
       bv = (b.title || "").toLowerCase();
@@ -424,6 +432,9 @@ function getSortedBooks(books) {
     } else if (field === "created") {
       av = a.createdAt || "";
       bv = b.createdAt || "";
+    } else if (field === "purchased") {
+      av = a.purchasedAt;
+      bv = b.purchasedAt;
     } else return 0;
     if (av < bv) return asc ? -1 : 1;
     if (av > bv) return asc ? 1 : -1;

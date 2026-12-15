@@ -10,6 +10,7 @@
     --bg-card-hover: #342d20;
     --bg-input: #1e1914;
     --bg-modal: #28221a;
+    --bg-card-plus: #2d2430; /* Audible Plus titles: the card colour with a violet tint */
 
     /* Text */
     --text-primary: #e8dcc8;
@@ -32,6 +33,10 @@
     --status-finished-bg: rgba(106, 154, 110, 0.12);
     --status-dnf: #a06060;
     --status-dnf-bg: rgba(160, 96, 96, 0.12);
+
+    /* Audible Plus (included, not bought) titles */
+    --plus: #c3a8e0;
+    --plus-border: rgba(195, 168, 224, 0.3);
 
     /* Borders */
     --border: rgba(212, 160, 74, 0.1);
@@ -566,6 +571,15 @@ body {
     border-color: var(--border-strong);
 }
 
+.book-card.plus-title {
+    background: var(--bg-card-plus);
+    border-color: var(--plus-border);
+}
+
+.book-card.plus-title:hover {
+    border-color: rgba(195, 168, 224, 0.5);
+}
+
 .book-card.dnf {
     opacity: 0.6;
     filter: saturate(0.7);
@@ -688,6 +702,12 @@ body {
         background 0.15s,
         border-color 0.15s,
         color 0.15s;
+}
+
+.subject-tag.plus {
+    color: var(--plus);
+    background: rgba(195, 168, 224, 0.1);
+    border-color: var(--plus-border);
 }
 
 .subject-tag:hover {

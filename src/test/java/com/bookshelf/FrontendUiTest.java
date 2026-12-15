@@ -263,7 +263,7 @@ public class FrontendUiTest {
     void textColoursMeetWcagAaOnEveryBackground() throws IOException {
         String css = read("style.css");
         for (String fg : List.of("text-primary", "text-secondary", "text-dim")) {
-            for (String bg : List.of("bg-deep", "bg-panel", "bg-card", "bg-card-hover", "bg-modal")) {
+            for (String bg : List.of("bg-deep", "bg-panel", "bg-card", "bg-card-hover", "bg-modal", "bg-card-plus")) {
                 double ratio = contrast(token(css, fg), token(css, bg));
                 assertTrue(ratio >= 4.5, String.format("--%s on --%s is %.2f:1", fg, bg, ratio));
             }
@@ -288,6 +288,24 @@ public class FrontendUiTest {
         for (String v : List.of("all", "out", "upcoming")) {
             assertTrue(Pattern.compile("name=\"suggestions-status\"[^>]*value=\"" + v + "\"").matcher(html).find(), v);
         }
+    }
+
+    @Test
+    void everyLibrarySortOptionIsHandledByGetSortedBooks() throws IOException {
+        // The library sorts client-side: an option getSortedBooks doesn't know leaves the order unchanged
+        String html = read("index.html");
+        String select = html.substring(html.indexOf("<select id=\"sort-select\""), html.indexOf("</select>", html.indexOf("<select id=\"sort-select\"")));
+        String js = read("app.js");
+        String fn = block(js, js.indexOf("function getSortedBooks("));
+        java.util.regex.Matcher m = Pattern.compile("<option value=\"([a-z]+),").matcher(select);
+        int n = 0;
+        while (m.find()) {
+            String field = m.group(1);
+            n++;
+            if (field.equals("series")) continue; // handled by compareBySeries
+            assertTrue(fn.contains("field === \"" + field + "\""), "getSortedBooks handles " + field);
+        }
+        assertTrue(n >= 6, "found the sort options");
     }
 
     @Test
@@ -317,6 +335,20 @@ public class FrontendUiTest {
         for (String id : List.of("suggestions-toggle", "series-book-form")) {
             assertTrue(Pattern.compile("getElementById\\(\"" + id + "\"\\)\\??\\.addEventListener").matcher(js).find(), id);
         }
+    }
+
+    @Test
+    void audiblePlusTitlesGetTheirOwnCardStyle() throws IOException {
+        String js = read("app.js");
+        assertTrue(js.contains("const PLUS_TAG = \"Audible Plus\""), "PLUS_TAG constant");
+        String card = block(js, js.indexOf("function createBookCard("));
+        assertTrue(card.contains("plus-title"), "card gets the plus-title class");
+        assertTrue(card.contains("PLUS_TAG"), "card checks the Audible Plus tag");
+        String css = read("style.css");
+        assertTrue(css.contains(".book-card.plus-title"), "plus card style");
+        assertTrue(css.contains(".subject-tag.plus"), "plus tag style");
+        double ratio = contrast(token(css, "plus"), token(css, "bg-card-plus"));
+        assertTrue(ratio >= 4.5, String.format("--plus on --bg-card-plus is %.2f:1", ratio));
     }
 
     @Test
