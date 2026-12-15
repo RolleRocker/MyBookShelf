@@ -78,6 +78,8 @@ public class SeriesBookService {
             g.series = overview.map(o -> o.name).orElse(owned.get(0).getSeries().trim());
             g.statusText = overview.map(o -> o.statusText).orElse("");
             g.author = commonAuthor(owned);
+            g.lastPurchasedAt = owned.stream().map(Book::getPurchasedAt).filter(java.util.Objects::nonNull)
+                    .max(Comparator.naturalOrder()).orElse(null);
             g.coverBookId = coverBook(owned);
             g.books = views;
             g.upcomingCount = (int) views.stream().filter(v -> v.upcoming).count();

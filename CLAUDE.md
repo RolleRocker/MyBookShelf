@@ -30,6 +30,7 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 
 - `Book.title`/`author` are optional when `isbn` is given (ISBN-only creation; DB allows `NULL`)
 - `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
+- `Book.purchasedAt` (YYYY-MM-DD, not in the future, null = unknown/not bought). Filled from Audible purchase history; `GET /books?sort=purchased,desc` keeps undated books last; `/suggestions` groups carry `lastPurchasedAt`
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 
 ### `GET /books` behavior
@@ -51,7 +52,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 - **Authentication** — deny by default: a new GET route is protected unless added to `App.createAuthMiddleware`. JWT, cookie sessions, CSRF, rate limiting and Google OAuth details: `.claude/rules/auth.md`
 - **Series overview** — `series` table (hand-entered latestReleased/upcoming/notes/checkedAt, keyed by `LOWER(TRIM(name))`); `SeriesService` computes the overview from books + that row. REST `GET /series[?status=active]`, `GET/PUT /series?name=` (name is a query param: the router doesn't decode path segments). MCP `list_series`/`update_series`
 - **Purchase suggestions** — `series_book` table holds hand-entered known books per series (number, title, releaseDate/releaseNote, url, coverUrl + cover BYTEA); they are NOT `Book`s and never show in `/books`, stats or CSV. A known book is "owned" when the library has a book of that series with the same `seriesNumber`; suggestions are the unowned ones of series you have books in, `upcoming` = future releaseDate (or note without date). Routes: `GET /suggestions[?status=out|upcoming][&series=]`, `GET|PUT /series/books?name=`, `DELETE /series-books/{id}`, public `GET /series-books/{id}/cover`. Cover download only via `BookMetadataFetcher.fetchCoverByUrl` (SSRF allowlist)
-- **CSV** — export/import carry `format,series,seriesNumber` as the last three columns; older CSVs without them still import
+- **CSV** — export/import carry `format,series,seriesNumber,purchasedAt` as the last four columns; older CSVs without them still import
 - **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000, series 200, seriesNumber 0–9999). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
 - **HTTP hardening & error responses** — see `.claude/rules/http.md` (all errors are JSON `{"error":"message"}`)
 - **DB schema** — Migrations use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` (safe to re-run). DB uses `snake_case`, Java uses `camelCase`

@@ -18,6 +18,7 @@ public class Book {
     private Integer readingProgress;
     private String startedAt;
     private String finishedAt;
+    private String purchasedAt;
     private BookFormat format;
     private String series;
     private Double seriesNumber;
@@ -87,6 +88,9 @@ public class Book {
     public String getFinishedAt() { return finishedAt; }
     public void setFinishedAt(String finishedAt) { this.finishedAt = finishedAt; }
 
+    public String getPurchasedAt() { return purchasedAt; }
+    public void setPurchasedAt(String purchasedAt) { this.purchasedAt = purchasedAt; }
+
     public BookFormat getFormat() { return format; }
     public void setFormat(BookFormat format) { this.format = format; }
 
@@ -140,6 +144,7 @@ public class Book {
         public Builder readingProgress(Integer readingProgress) { book.setReadingProgress(readingProgress); return this; }
         public Builder startedAt(String startedAt) { book.setStartedAt(startedAt); return this; }
         public Builder finishedAt(String finishedAt) { book.setFinishedAt(finishedAt); return this; }
+        public Builder purchasedAt(String purchasedAt) { book.setPurchasedAt(purchasedAt); return this; }
         public Builder format(BookFormat format) { book.setFormat(format); return this; }
         public Builder series(String series) { book.setSeries(series); return this; }
         public Builder seriesNumber(Double seriesNumber) { book.setSeriesNumber(seriesNumber); return this; }

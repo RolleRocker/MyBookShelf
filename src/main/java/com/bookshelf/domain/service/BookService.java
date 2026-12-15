@@ -224,6 +224,7 @@ public class BookService {
 
         checkDate(book.getStartedAt(), "startedAt");
         checkDate(book.getFinishedAt(), "finishedAt");
+        checkDate(book.getPurchasedAt(), "purchasedAt");
         if (book.getStartedAt() != null && book.getFinishedAt() != null
                 && book.getFinishedAt().compareTo(book.getStartedAt()) < 0) {
             throw new BookValidationException("finishedAt cannot be before startedAt");

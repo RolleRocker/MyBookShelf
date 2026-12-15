@@ -26,7 +26,7 @@ public class BookCsvController {
         "id", "title", "author", "genre", "rating", "isbn", "publisher",
         "publishDate", "pageCount", "subjects", "readStatus", "readingProgress",
         "review", "startedAt", "finishedAt", "coverUrl", "createdAt",
-        "format", "series", "seriesNumber"
+        "format", "series", "seriesNumber", "purchasedAt"
     };
 
     private final BookRepository repository;
@@ -64,7 +64,8 @@ public class BookCsvController {
                 csv.append(b.getCreatedAt() != null ? b.getCreatedAt().toString() : "").append(',');
                 csv.append(b.getFormat() != null ? b.getFormat().name() : "").append(',');
                 csv.append(csvField(b.getSeries())).append(',');
-                csv.append(formatSeriesNumber(b.getSeriesNumber()));
+                csv.append(formatSeriesNumber(b.getSeriesNumber())).append(',');
+                csv.append(csvField(b.getPurchasedAt()));
                 csv.append("\r\n");
             }
             Map<String, String> headers = new HashMap<>();
@@ -398,6 +399,8 @@ public class BookCsvController {
                 throw new IllegalArgumentException("seriesNumber must be a number");
             }
         }
+
+        book.setPurchasedAt(getCsvCol(cols, colIndex, "purchasedAt"));
 
         // Ignore imported createdAt — always use current time to prevent stats manipulation
         book.setCreatedAt(Instant.now());
