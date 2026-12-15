@@ -8,6 +8,7 @@ import com.bookshelf.domain.model.Series;
 import com.bookshelf.domain.model.SeriesOverview;
 import com.bookshelf.domain.model.SeriesOverview.BookRef;
 import com.bookshelf.domain.port.out.BookRepository;
+import com.bookshelf.domain.port.out.SeriesBookRepository;
 import com.bookshelf.domain.port.out.SeriesRepository;
 
 import java.time.Instant;
@@ -29,8 +30,14 @@ public class SeriesService {
 
     private final BookRepository books;
     private final SeriesRepository series;
+    private final SeriesBookRepository seriesBooks;
 
     public SeriesService(BookRepository books, SeriesRepository series) {
+        this(books, series, null);
+    }
+
+    public SeriesService(BookRepository books, SeriesRepository series, SeriesBookRepository seriesBooks) {
+        this.seriesBooks = seriesBooks;
         this.books = books;
         this.series = series;
     }
@@ -77,6 +84,7 @@ public class SeriesService {
             finalName = newName;
             String newKey = Series.key(newName);
             renameBooks(group, newName);
+            if (seriesBooks != null) seriesBooks.renameSeries(name, newName);
             if (!newKey.equals(oldKey)) {
                 Series target = series.findByName(newName).orElse(null);
                 ontoStoredTarget = target != null;
