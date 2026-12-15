@@ -29,11 +29,12 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 ## Data Model notes
 
 - `Book.title`/`author` are optional when `isbn` is given (ISBN-only creation; DB allows `NULL`)
+- `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 
 ### `GET /books` behavior
 
-Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-filters on top. Sorting after filtering. Pagination last. Without `?page=`, response is a raw JSON array (backward-compatible). With `?page=`: `{"books":[...], "page":1, "size":20, "totalItems":42, "totalPages":3}`.
+Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `format` and `series` post-filter on top. `sort=series`: nulls last, then `seriesNumber`, then title. Sorting after filtering. Pagination last. Without `?page=`, response is a raw JSON array (backward-compatible). With `?page=`: `{"books":[...], "page":1, "size":20, "totalItems":42, "totalPages":3}`.
 
 ## Key Design Decisions
 
@@ -48,7 +49,9 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus` post-fi
 - **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
 - **Authentication** — deny by default: a new GET route is protected unless added to `App.createAuthMiddleware`. JWT, cookie sessions, CSRF, rate limiting and Google OAuth details: `.claude/rules/auth.md`
-- **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
+- **Series overview** — `series` table (hand-entered latestReleased/upcoming/notes/checkedAt, keyed by `LOWER(TRIM(name))`); `SeriesService` computes the overview from books + that row. REST `GET /series[?status=active]`, `GET/PUT /series?name=` (name is a query param: the router doesn't decode path segments). MCP `list_series`/`update_series`
+- **CSV** — export/import carry `format,series,seriesNumber` as the last three columns; older CSVs without them still import
+- **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000, series 200, seriesNumber 0–9999). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
 - **HTTP hardening & error responses** — see `.claude/rules/http.md` (all errors are JSON `{"error":"message"}`)
 - **DB schema** — Migrations use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` (safe to re-run). DB uses `snake_case`, Java uses `camelCase`
 
