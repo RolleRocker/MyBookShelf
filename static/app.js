@@ -2532,8 +2532,10 @@ document.addEventListener("keydown", (e) => {
     else if (!scannerModal.hidden) closeScanner();
     else if (!editModal.hidden) closeEditModal();
     else if (!document.getElementById("series-edit-dialog").hidden) closeSeriesEdit();
+    else if (!document.getElementById("series-book-dialog").hidden) closeSeriesBookDialog();
     else if (!document.getElementById("stats-panel").hidden) toggleStats();
     else if (!document.getElementById("series-panel").hidden) toggleSeries();
+    else if (!document.getElementById("suggestions-panel").hidden) toggleSuggestions();
   }
 });
 
@@ -2754,6 +2756,7 @@ document.getElementById("import-modal")?.addEventListener("click", (e) => {
 
 // ---- Series Overview ----
 let seriesData = [];
+let toBuyCounts = null; // normalized series name -> suggestion count; null when /suggestions failed
 const seriesPanel = document.getElementById("series-panel");
 const seriesEditDialog = document.getElementById("series-edit-dialog");
 let seriesEditing = null;
@@ -2773,6 +2776,7 @@ document.getElementById("series-edit-form")?.addEventListener("submit", submitSe
 function toggleSeries() {
   const opening = seriesPanel.hidden;
   if (opening && !document.getElementById("stats-panel").hidden) toggleStats();
+  if (opening && !document.getElementById("suggestions-panel").hidden) toggleSuggestions();
   seriesPanel.hidden = !opening;
   const btn = document.getElementById("series-toggle");
   btn?.classList.toggle("active", opening);
@@ -2784,7 +2788,14 @@ async function loadSeries() {
   const list = document.getElementById("series-list");
   const activeOnly = document.getElementById("series-active-only").checked;
   try {
-    seriesData = (await apiGet(activeOnly ? "/series?status=active" : "/series")) || [];
+    const [series, suggestions] = await Promise.all([
+      apiGet(activeOnly ? "/series?status=active" : "/series"),
+      apiGet("/suggestions").catch(() => null),
+    ]);
+    seriesData = series || [];
+    toBuyCounts = suggestions
+      ? new Map(suggestions.map((g) => [normalizeSeries(g.series), g.books.length]))
+      : null;
     renderSeriesPanel();
   } catch {
     list.textContent = "Failed to load series.";
@@ -2820,7 +2831,7 @@ function renderSeriesPanel() {
   const table = document.createElement("table");
   table.className = "series-table";
   const head = table.createTHead().insertRow();
-  for (const t of ["Series", "In your library", "Latest released", "Upcoming", ""]) {
+  for (const t of ["Series", "In your library", "Latest released", "Upcoming", "To buy", ""]) {
     const th = document.createElement("th");
     th.textContent = t;
     head.appendChild(th);
@@ -2843,6 +2854,16 @@ function renderSeriesPanel() {
     const checked = s.checkedAt ? { cls: "series-checked", text: "checked " + s.checkedAt } : null;
     tr.appendChild(seriesCell(s.latestReleased || "\u2014", checked));
     tr.appendChild(seriesCell(s.upcoming || "\u2014", checked));
+    const buyTd = seriesCell(toBuyCounts ? String(toBuyCounts.get(normalizeSeries(s.name)) || 0) : "\u2014");
+    const addBook = document.createElement("button");
+    addBook.type = "button";
+    addBook.className = "series-edit-btn";
+    addBook.textContent = "+";
+    addBook.title = "Add a book to buy";
+    addBook.setAttribute("aria-label", "Add book to " + s.name);
+    addBook.addEventListener("click", () => openSeriesBookDialog(s.name, null));
+    buyTd.appendChild(addBook);
+    tr.appendChild(buyTd);
     const actTd = document.createElement("td");
     const edit = document.createElement("button");
     edit.type = "button";
@@ -2932,6 +2953,264 @@ async function submitSeriesEdit(e) {
   }
 }
 
+// ---- To buy (purchase suggestions) ----
+const suggestionsPanel = document.getElementById("suggestions-panel");
+const seriesBookDialog = document.getElementById("series-book-dialog");
+let suggestionsData = [];
+let seriesBookEditing = null; // { series, book|null }
+let seriesBookInitial = null;
+
+document.getElementById("suggestions-toggle")?.addEventListener("click", toggleSuggestions);
+document.getElementById("suggestions-filter")?.addEventListener("input", renderSuggestions);
+document.querySelectorAll('input[name="suggestions-status"]').forEach((r) =>
+  r.addEventListener("change", loadSuggestions));
+document.getElementById("series-book-close")?.addEventListener("click", closeSeriesBookDialog);
+document.getElementById("series-book-cancel")?.addEventListener("click", closeSeriesBookDialog);
+document.getElementById("series-book-delete")?.addEventListener("click", deleteSeriesBook);
+seriesBookDialog?.addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeSeriesBookDialog();
+});
+document.getElementById("series-book-form")?.addEventListener("submit", submitSeriesBook);
+
+function toggleSuggestions() {
+  const opening = suggestionsPanel.hidden;
+  if (opening && !document.getElementById("stats-panel").hidden) toggleStats();
+  if (opening && !seriesPanel.hidden) toggleSeries();
+  suggestionsPanel.hidden = !opening;
+  const btn = document.getElementById("suggestions-toggle");
+  btn?.classList.toggle("active", opening);
+  btn?.setAttribute("aria-pressed", String(opening));
+  if (opening) loadSuggestions();
+}
+
+async function loadSuggestions() {
+  const list = document.getElementById("suggestions-list");
+  const status = document.querySelector('input[name="suggestions-status"]:checked')?.value || "all";
+  try {
+    suggestionsData = (await apiGet(status === "all" ? "/suggestions" : "/suggestions?status=" + status)) || [];
+    renderSuggestions();
+  } catch {
+    list.textContent = "Failed to load suggestions.";
+  }
+}
+
+function formatBookNumber(n) {
+  return "Book " + String(n);
+}
+
+function suggestionDateText(b) {
+  if (b.upcoming) return b.releaseDate ? formatDate(b.releaseDate) : (b.releaseNote || "");
+  return b.releaseDate ? "Out " + formatDate(b.releaseDate) : (b.releaseNote || "");
+}
+
+function createSuggestionCover(src, title) {
+  const wrap = document.createElement("div");
+  wrap.className = "book-cover suggestion-cover";
+  const ph = document.createElement("div");
+  ph.className = "cover-placeholder";
+  const t = document.createElement("span");
+  t.className = "cover-placeholder-title";
+  t.textContent = title || "";
+  ph.appendChild(t);
+  wrap.appendChild(ph);
+  if (src) {
+    const img = new Image();
+    img.onload = () => {
+      img.alt = title || "Book cover";
+      wrap.textContent = "";
+      wrap.appendChild(img);
+    };
+    img.onerror = () => {}; // keep placeholder
+    img.src = src;
+  }
+  return wrap;
+}
+
+function createSuggestionCard(group, b) {
+  const card = document.createElement("div");
+  card.className = "suggestion-card";
+  card.appendChild(createSuggestionCover(b.hasCover ? `/series-books/${b.id}/cover` : null, b.title));
+  const num = document.createElement("div");
+  num.className = "suggestion-number";
+  num.textContent = formatBookNumber(b.number);
+  card.appendChild(num);
+  if (b.title) {
+    const t = document.createElement("div");
+    t.className = "suggestion-title";
+    t.textContent = b.title;
+    card.appendChild(t);
+  }
+  const when = document.createElement("div");
+  when.className = "suggestion-date";
+  if (b.upcoming) {
+    const badge = document.createElement("span");
+    badge.className = "suggestion-badge";
+    badge.textContent = "Upcoming";
+    when.appendChild(badge);
+    const txt = suggestionDateText(b);
+    if (txt) when.appendChild(document.createTextNode(" \u00B7 " + txt));
+  } else {
+    when.textContent = suggestionDateText(b);
+  }
+  card.appendChild(when);
+  const actions = document.createElement("div");
+  actions.className = "suggestion-actions";
+  if (b.url) {
+    const a = document.createElement("a");
+    a.href = b.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "Store";
+    actions.appendChild(a);
+  }
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "series-edit-btn";
+  edit.textContent = "\u270E";
+  edit.title = "Edit book";
+  edit.setAttribute("aria-label", "Edit " + formatBookNumber(b.number) + " of " + group.series);
+  edit.addEventListener("click", () => openSeriesBookDialog(group.series, b));
+  actions.appendChild(edit);
+  card.appendChild(actions);
+  return card;
+}
+
+function renderSuggestions() {
+  const list = document.getElementById("suggestions-list");
+  list.textContent = "";
+  const q = document.getElementById("suggestions-filter").value.trim().toLowerCase();
+  const groups = suggestionsData.filter((g) => !q || g.series.toLowerCase().includes(q));
+  if (groups.length === 0) {
+    const p = document.createElement("p");
+    p.className = "stat-empty";
+    p.textContent = suggestionsData.length === 0 ? "Nothing to buy right now." : "No series match the filter.";
+    list.appendChild(p);
+    return;
+  }
+  for (const g of groups) {
+    const section = document.createElement("section");
+    section.className = "suggestion-group";
+    const head = document.createElement("div");
+    head.className = "suggestion-header";
+    head.appendChild(createSuggestionCover(g.coverBookId ? `/books/${g.coverBookId}/cover` : null, g.series));
+    const info = document.createElement("div");
+    info.className = "suggestion-header-info";
+    const name = document.createElement("button");
+    name.type = "button";
+    name.className = "series-name-link suggestion-series-name";
+    name.textContent = g.series;
+    name.addEventListener("click", () => {
+      toggleSuggestions();
+      setSeriesFilter(g.series);
+    });
+    info.appendChild(name);
+    const meta = document.createElement("div");
+    meta.className = "suggestion-meta";
+    meta.textContent = [g.author, g.statusText].filter(Boolean).join(" \u00B7 ");
+    info.appendChild(meta);
+    head.appendChild(info);
+    const side = document.createElement("div");
+    side.className = "suggestion-header-side";
+    const count = document.createElement("div");
+    count.className = "suggestion-count";
+    count.textContent = g.books.length + " to buy";
+    side.appendChild(count);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "btn-cancel";
+    add.textContent = "Add book";
+    add.addEventListener("click", () => openSeriesBookDialog(g.series, null));
+    side.appendChild(add);
+    head.appendChild(side);
+    section.appendChild(head);
+    const cards = document.createElement("div");
+    cards.className = "suggestion-cards";
+    for (const b of g.books) cards.appendChild(createSuggestionCard(g, b));
+    section.appendChild(cards);
+    list.appendChild(section);
+  }
+}
+
+function openSeriesBookDialog(series, b) {
+  seriesBookEditing = { series, book: b };
+  document.getElementById("series-book-title").textContent = (b ? "Edit book" : "Add book") + " \u2013 " + series;
+  const set = (id, v) => { document.getElementById(id).value = v ?? ""; };
+  set("series-book-number", b ? b.number : "");
+  set("series-book-name", b?.title);
+  set("series-book-date", b?.releaseDate);
+  set("series-book-note", b?.releaseNote);
+  set("series-book-url", b?.url);
+  set("series-book-cover", b?.coverUrl);
+  seriesBookInitial = {
+    coverUrl: b?.coverUrl || null,
+    title: b?.title || null,
+    releaseDate: b?.releaseDate || null,
+    releaseNote: b?.releaseNote || null,
+    url: b?.url || null,
+  };
+  document.getElementById("series-book-delete").hidden = !b;
+  document.getElementById("series-book-number").readOnly = !!b;
+  seriesBookDialog.hidden = false;
+  document.getElementById(b ? "series-book-name" : "series-book-number").focus();
+}
+
+function closeSeriesBookDialog() {
+  seriesBookDialog.hidden = true;
+  seriesBookEditing = null;
+  seriesBookInitial = null;
+}
+
+async function submitSeriesBook(e) {
+  e.preventDefault();
+  if (!seriesBookEditing) return;
+  const val = (id) => document.getElementById(id).value.trim() || null;
+  const number = Number(document.getElementById("series-book-number").value);
+  if (document.getElementById("series-book-number").value === "" || !Number.isFinite(number)) {
+    showToast("Number is required", "error");
+    return;
+  }
+  const form = {
+    title: val("series-book-name"),
+    releaseDate: val("series-book-date"),
+    releaseNote: val("series-book-note"),
+    url: val("series-book-url"),
+  };
+  const body = { number };
+  for (const key of Object.keys(form)) {
+    // A new book sends every filled field; an edit sends only what changed.
+    if (seriesBookEditing.book ? form[key] !== seriesBookInitial[key] : form[key] !== null) body[key] = form[key];
+  }
+  const cover = val("series-book-cover");
+  // An edit sends the cover URL when it changed (null clears); a new book only when filled.
+  if (seriesBookEditing.book ? cover !== seriesBookInitial.coverUrl : cover) body.coverUrl = cover;
+  try {
+    const saved = await apiPut("/series/books?name=" + encodeURIComponent(seriesBookEditing.series), body);
+    closeSeriesBookDialog();
+    showToast(saved && saved.owned
+      ? "Book saved (you already own it, so it is not shown here)"
+      : "Book saved");
+    await loadSuggestions();
+    if (!document.getElementById("series-panel").hidden) await loadSeries();
+  } catch (err) {
+    showToast(err.message || "Failed to save book", "error");
+  }
+}
+
+async function deleteSeriesBook() {
+  const b = seriesBookEditing?.book;
+  if (!b) return;
+  if (!confirm(`Delete book ${b.number} from ${seriesBookEditing.series}?`)) return;
+  try {
+    await apiDelete("/series-books/" + b.id);
+    closeSeriesBookDialog();
+    showToast("Book deleted");
+    await loadSuggestions();
+    if (!document.getElementById("series-panel").hidden) await loadSeries();
+  } catch (err) {
+    showToast(err.message || "Failed to delete book", "error");
+  }
+}
+
 // ---- Stats Dashboard ----
 document.getElementById("stats-toggle")?.addEventListener("click", toggleStats);
 
@@ -2940,6 +3219,7 @@ async function toggleStats() {
   if (!panel) return;
   const isHidden = panel.hidden;
   if (isHidden && !document.getElementById("series-panel").hidden) toggleSeries();
+  if (isHidden && !document.getElementById("suggestions-panel").hidden) toggleSuggestions();
   panel.hidden = !isHidden;
   const statsBtn = document.getElementById("stats-toggle");
   statsBtn?.classList.toggle("active", isHidden);

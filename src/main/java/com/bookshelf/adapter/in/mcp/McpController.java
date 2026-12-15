@@ -2,6 +2,7 @@ package com.bookshelf.adapter.in.mcp;
 
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
+import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
@@ -29,7 +30,12 @@ public class McpController {
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService) {
-        this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService);
+        this(bookRepository, shelfRepository, seriesService, null);
+    }
+
+    public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
+                         SeriesService seriesService, SeriesBookService seriesBookService) {
+        this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService, seriesBookService);
     }
 
     public HttpResponse handleMcp(HttpRequest request) {
@@ -116,6 +122,10 @@ public class McpController {
                 case "get_bookshelf_stats" -> toolHandler.getBookshelfStats(args);
                 case "list_series" -> toolHandler.listSeries(args);
                 case "update_series" -> toolHandler.updateSeries(args);
+                case "list_purchase_suggestions" -> toolHandler.listPurchaseSuggestions(args);
+                case "list_series_books" -> toolHandler.listSeriesBooks(args);
+                case "upsert_series_book" -> toolHandler.upsertSeriesBook(args);
+                case "delete_series_book" -> toolHandler.deleteSeriesBook(args);
                 default -> {
                     isError = true;
                     yield "Unknown tool: " + toolName;

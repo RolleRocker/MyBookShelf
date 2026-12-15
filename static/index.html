@@ -265,6 +265,15 @@
                 >
                     Series
                 </button>
+                <button
+                    class="group-toggle"
+                    id="suggestions-toggle"
+                    type="button"
+                    aria-pressed="false"
+                    title="Books to buy"
+                >
+                    To buy
+                </button>
                 <div class="toolbar-menu-wrap">
                     <button
                         class="group-toggle"
@@ -335,6 +344,15 @@
                         <label class="series-active-label"><input type="checkbox" id="series-active-only" checked /> Active only</label>
                     </div>
                     <div id="series-list"></div>
+                </div>
+                <div id="suggestions-panel" class="series-panel" hidden>
+                    <div class="series-controls">
+                        <input type="search" id="suggestions-filter" placeholder="Filter series..." autocomplete="off" aria-label="Filter series" />
+                        <label class="series-active-label"><input type="radio" name="suggestions-status" value="all" checked /> All</label>
+                        <label class="series-active-label"><input type="radio" name="suggestions-status" value="out" /> Out now</label>
+                        <label class="series-active-label"><input type="radio" name="suggestions-status" value="upcoming" /> Upcoming</label>
+                    </div>
+                    <div id="suggestions-list"></div>
                 </div>
                 <div id="shelf-stats-bar" class="shelf-stats-bar" hidden></div>
                 <div id="active-tag-filter" class="active-tag-filter" hidden>
@@ -678,6 +696,48 @@
                     <div class="form-actions">
                         <button type="button" class="btn-cancel" id="series-edit-cancel">Cancel</button>
                         <button type="submit" class="btn-save" id="series-edit-save">Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Series Book Modal -->
+        <div id="series-book-dialog" class="modal-overlay" hidden>
+            <div class="modal shelf-modal-dialog">
+                <div class="modal-header">
+                    <h2 id="series-book-title">Known book</h2>
+                    <button class="modal-close" id="series-book-close" type="button" aria-label="Close">&times;</button>
+                </div>
+                <form id="series-book-form" class="modal-form">
+                    <div class="form-group">
+                        <label for="series-book-number">Number</label>
+                        <input type="number" id="series-book-number" step="0.01" min="0" max="9999" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-book-name">Title</label>
+                        <input type="text" id="series-book-name" maxlength="500" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-book-date">Release date</label>
+                        <input type="date" id="series-book-date" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-book-note">Note</label>
+                        <input type="text" id="series-book-note" maxlength="200" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-book-url">Store link</label>
+                        <input type="url" id="series-book-url" maxlength="2048" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-book-cover">Cover URL</label>
+                        <input type="url" id="series-book-cover" maxlength="2048" autocomplete="off" placeholder="https, e.g. Audible (m.media-amazon.com)" />
+                        <small>https, from Audible (m.media-amazon.com), Open Library, Google Books or archive.org</small>
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn-cancel" id="series-book-delete" hidden>Delete</button>
+                        <button type="button" class="btn-cancel" id="series-book-cancel">Cancel</button>
+                        <button type="submit" class="btn-save" id="series-book-save">Save</button>
                     </div>
                 </form>
             </div>

@@ -8,6 +8,7 @@ import com.bookshelf.domain.model.Series;
 import com.bookshelf.domain.model.SeriesOverview;
 import com.bookshelf.domain.model.SeriesOverview.BookRef;
 import com.bookshelf.domain.port.out.BookRepository;
+import com.bookshelf.domain.port.out.SeriesBookRepository;
 import com.bookshelf.domain.port.out.SeriesRepository;
 
 import java.time.Instant;
@@ -29,20 +30,34 @@ public class SeriesService {
 
     private final BookRepository books;
     private final SeriesRepository series;
+    private final SeriesBookRepository seriesBooks;
 
     public SeriesService(BookRepository books, SeriesRepository series) {
+        this(books, series, null);
+    }
+
+    public SeriesService(BookRepository books, SeriesRepository series, SeriesBookRepository seriesBooks) {
+        this.seriesBooks = seriesBooks;
         this.books = books;
         this.series = series;
     }
 
     public List<SeriesOverview> overview(boolean activeOnly) {
-        Map<String, Series> stored = storedByKey();
-        return groupBooks().values().stream()
-                .map(group -> build(group, stored.get(Series.key(group.get(0).getSeries()))))
+        return overviewsByKey(books.findAll()).values().stream()
                 .filter(o -> !activeOnly || o.active)
                 .sorted(Comparator.comparing((SeriesOverview o) -> o.name.toLowerCase(java.util.Locale.ROOT))
                         .thenComparing(o -> o.name))
                 .toList();
+    }
+
+    /** Overviews for already loaded books, keyed by {@link Series#key}: lets callers avoid reloading the library. */
+    public Map<String, SeriesOverview> overviewsByKey(List<Book> allBooks) {
+        Map<String, Series> stored = storedByKey();
+        Map<String, SeriesOverview> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Book>> e : groupBooks(allBooks).entrySet()) {
+            out.put(e.getKey(), build(e.getValue(), stored.get(e.getKey())));
+        }
+        return out;
     }
 
     public Optional<SeriesOverview> find(String name) {
@@ -77,6 +92,7 @@ public class SeriesService {
             finalName = newName;
             String newKey = Series.key(newName);
             renameBooks(group, newName);
+            if (seriesBooks != null) seriesBooks.renameSeries(name, newName);
             if (!newKey.equals(oldKey)) {
                 Series target = series.findByName(newName).orElse(null);
                 ontoStoredTarget = target != null;
@@ -166,8 +182,12 @@ public class SeriesService {
     }
 
     private Map<String, List<Book>> groupBooks() {
+        return groupBooks(books.findAll());
+    }
+
+    private static Map<String, List<Book>> groupBooks(List<Book> all) {
         Map<String, List<Book>> groups = new LinkedHashMap<>();
-        for (Book b : books.findAll()) {
+        for (Book b : all) {
             if (b.getSeries() == null || b.getSeries().isBlank()) continue;
             groups.computeIfAbsent(Series.key(b.getSeries()), k -> new ArrayList<>()).add(b);
         }

@@ -2692,3 +2692,96 @@ body {
         display: none;
     }
 }
+
+/* ---- To buy ---- */
+
+.suggestion-group {
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.suggestion-header {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+}
+
+.suggestion-header .book-cover {
+    width: 60px;
+    height: 90px;
+}
+
+.suggestion-header-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.suggestion-series-name {
+    font-size: 1.3rem;
+    font-family: "Libre Baskerville", Georgia, serif;
+}
+
+.suggestion-meta {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-top: 0.25rem;
+}
+
+.suggestion-header-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.5rem;
+}
+
+.suggestion-count {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.suggestion-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin: 0.75rem 0 0 76px;
+}
+
+.suggestion-card {
+    width: 110px;
+    font-size: 0.8rem;
+}
+
+.suggestion-card .book-cover {
+    width: 80px;
+    height: 120px;
+    margin-bottom: 0.4rem;
+}
+
+.suggestion-number {
+    font-weight: 600;
+}
+
+.suggestion-date {
+    color: var(--text-secondary);
+}
+
+.suggestion-badge {
+    display: inline-block;
+    padding: 0 0.35rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: var(--text-primary);
+}
+
+.suggestion-actions {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    margin-top: 0.3rem;
+}
+
+.suggestion-actions a {
+    color: inherit;
+}

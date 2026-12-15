@@ -276,6 +276,28 @@ public class FrontendUiTest {
         assertEquals(1.0, contrast("#777777", "#777777"), 0.01);
     }
 
+    // --- To buy panel ---
+
+    @Test
+    void toBuyPanelElementsExistInIndexHtml() throws IOException {
+        String html = read("index.html");
+        for (String id : List.of("suggestions-toggle", "suggestions-panel", "suggestions-filter",
+                "suggestions-list", "series-book-dialog", "series-book-form")) {
+            assertTrue(html.contains("id=\"" + id + "\""), id);
+        }
+        for (String v : List.of("all", "out", "upcoming")) {
+            assertTrue(Pattern.compile("name=\"suggestions-status\"[^>]*value=\"" + v + "\"").matcher(html).find(), v);
+        }
+    }
+
+    @Test
+    void toBuyPanelListenersAreRegistered() throws IOException {
+        String js = read("app.js");
+        for (String id : List.of("suggestions-toggle", "series-book-form")) {
+            assertTrue(Pattern.compile("getElementById\\(\"" + id + "\"\\)\\??\\.addEventListener").matcher(js).find(), id);
+        }
+    }
+
     @Test
     void blockHelperSelfCheck() {
         assertEquals("f(x) { a { b } }", block("f(x) { a { b } } tail", 0));

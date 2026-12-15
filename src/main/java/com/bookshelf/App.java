@@ -5,6 +5,7 @@ import com.bookshelf.adapter.in.http.BookController;
 import com.bookshelf.adapter.in.http.BookCsvController;
 import com.bookshelf.adapter.in.http.BookStatsController;
 import com.bookshelf.adapter.in.http.GoalController;
+import com.bookshelf.adapter.in.http.SeriesBookController;
 import com.bookshelf.adapter.in.http.SeriesController;
 import com.bookshelf.adapter.in.http.ShelfController;
 import com.bookshelf.adapter.in.mcp.McpController;
@@ -13,11 +14,14 @@ import com.bookshelf.adapter.out.auth.JwtUtil;
 import com.bookshelf.adapter.out.auth.Pbkdf2PasswordHasher;
 import com.bookshelf.adapter.out.enrichment.BookEnrichmentService;
 import com.bookshelf.adapter.out.enrichment.OpenLibraryClient;
+import com.bookshelf.adapter.out.enrichment.SeriesBookCoverService;
 import com.bookshelf.adapter.out.persistence.DatabaseConfig;
 import com.bookshelf.adapter.out.persistence.JdbcBookRepository;
 import com.bookshelf.adapter.out.persistence.JdbcGoalRepository;
+import com.bookshelf.adapter.out.persistence.JdbcSeriesBookRepository;
 import com.bookshelf.adapter.out.persistence.JdbcSeriesRepository;
 import com.bookshelf.adapter.out.persistence.JdbcShelfRepository;
+import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.adapter.out.persistence.JdbcUserRepository;
 import com.bookshelf.domain.port.out.BookRepository;
@@ -34,6 +38,7 @@ import com.bookshelf.framework.http.Router;
 import com.bookshelf.framework.http.StaticFileHandler;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.Clock;
 import java.nio.file.Files;
 import java.util.Map;
 import java.util.Set;
@@ -80,15 +85,22 @@ public class App {
             goalRepository,
             repository
         );
+        JdbcSeriesBookRepository seriesBookRepository = new JdbcSeriesBookRepository(dbConfig.getDataSource());
         SeriesService seriesService = new SeriesService(
             repository,
-            new JdbcSeriesRepository(dbConfig.getDataSource())
+            new JdbcSeriesRepository(dbConfig.getDataSource()),
+            seriesBookRepository
         );
         SeriesController seriesController = new SeriesController(seriesService);
+        SeriesBookCoverService seriesBookCoverService = new SeriesBookCoverService(seriesBookRepository, openLibraryClient);
+        SeriesBookService seriesBookService = new SeriesBookService(
+            repository, seriesBookRepository, seriesService, seriesBookCoverService, Clock.systemDefaultZone());
+        SeriesBookController seriesBookController = new SeriesBookController(seriesBookService);
         McpController mcpController = new McpController(
             repository,
             shelfRepository,
-            seriesService
+            seriesService,
+            seriesBookService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());
@@ -132,6 +144,7 @@ public class App {
             authController
         );
         addSeriesRoutes(router, seriesController);
+        addSeriesBookRoutes(router, seriesBookController);
 
         StaticFileHandler staticHandler = new StaticFileHandler(staticDir);
         router.setFallbackHandler(staticHandler::handle);
@@ -160,6 +173,11 @@ public class App {
                 }
                 try {
                     server.stop();
+                } catch (Exception e) {
+                    logger.error("Shutdown error: {}", e.getMessage());
+                }
+                try {
+                    seriesBookCoverService.shutdown();
                 } catch (Exception e) {
                     logger.error("Shutdown error: {}", e.getMessage());
                 }
@@ -206,7 +224,7 @@ public class App {
             Set.of("/auth/register", "/auth/login", "/auth/google", "/auth/logout"),
             Set.of("/books", "/shelves", "/goals", "/auth", "/mcp"),
             mcpApiKey == null ? Map.of() : Map.of("/mcp", mcpApiKey),
-            Set.of(PUBLIC_COVER_PATH)
+            Set.of(PUBLIC_COVER_PATH, PUBLIC_SERIES_BOOK_COVER_PATH)
         );
     }
 
@@ -226,6 +244,19 @@ public class App {
      */
     static final java.util.regex.Pattern PUBLIC_COVER_PATH = java.util.regex.Pattern.compile(
         "/books/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/cover");
+
+    /** Same reasoning as {@link #PUBLIC_COVER_PATH}, for known (not yet owned) series books. */
+    static final java.util.regex.Pattern PUBLIC_SERIES_BOOK_COVER_PATH = java.util.regex.Pattern.compile(
+        "/series-books/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/cover");
+
+    /** Purchase suggestions and known series books. Distinct from /series: the router matches whole segments. */
+    public static void addSeriesBookRoutes(Router router, SeriesBookController c) {
+        router.addRoute("GET", "/suggestions", c::handleGetSuggestions);
+        router.addRoute("GET", "/series/books", c::handleListSeriesBooks);
+        router.addRoute("PUT", "/series/books", c::handlePutSeriesBook);
+        router.addRoute("DELETE", "/series-books/{id}", c::handleDeleteSeriesBook);
+        router.addRoute("GET", "/series-books/{id}/cover", c::handleGetCover);
+    }
 
     /** Series routes; the name is a query parameter because path segments are not URL-decoded. */
     public static void addSeriesRoutes(Router router, SeriesController c) {

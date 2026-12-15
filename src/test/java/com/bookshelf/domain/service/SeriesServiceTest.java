@@ -301,4 +301,30 @@ class SeriesServiceTest {
         assertEquals("target notes", o.notes);
         assertEquals("request upcoming", o.upcoming);
     }
+
+    @Test
+    void renameMovesKnownBooksAndTargetWinsOnClash() {
+        com.bookshelf.adapter.out.persistence.InMemorySeriesBookRepository kb =
+                new com.bookshelf.adapter.out.persistence.InMemorySeriesBookRepository();
+        SeriesService svc = new SeriesService(books, stored, kb);
+        add("A", 1.0, ReadStatus.FINISHED);
+        add("B", 1.0, ReadStatus.FINISHED);
+        known(kb, "A", 1, "a1");
+        known(kb, "A", 2, "a2");
+        known(kb, "B", 2, "b2");
+        svc.update("A", Map.of("name", "B"));
+        assertEquals(2, kb.findBySeries("B").size());
+        assertEquals("a1", kb.findBySeriesAndNumber("B", 1).get().getTitle());
+        assertEquals("b2", kb.findBySeriesAndNumber("B", 2).get().getTitle());
+        assertTrue(kb.findBySeries("A").isEmpty());
+    }
+
+    private static void known(com.bookshelf.adapter.out.persistence.InMemorySeriesBookRepository kb,
+                              String series, double n, String title) {
+        com.bookshelf.domain.model.SeriesBook b = new com.bookshelf.domain.model.SeriesBook();
+        b.setSeriesName(series);
+        b.setNumber(n);
+        b.setTitle(title);
+        kb.save(b);
+    }
 }
