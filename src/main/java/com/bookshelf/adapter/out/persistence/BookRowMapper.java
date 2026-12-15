@@ -45,6 +45,8 @@ final class BookRowMapper {
         book.setStartedAt(startedAt != null ? startedAt.toString() : null);
         java.sql.Date finishedAt = rs.getDate("finished_at");
         book.setFinishedAt(finishedAt != null ? finishedAt.toString() : null);
+        java.sql.Date purchasedAt = rs.getDate("purchased_at");
+        book.setPurchasedAt(purchasedAt != null ? purchasedAt.toString() : null);
         String format = rs.getString("format");
         book.setFormat(format != null ? BookFormat.valueOf(format) : null);
         book.setSeries(rs.getString("series"));

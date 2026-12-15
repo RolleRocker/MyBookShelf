@@ -95,6 +95,7 @@ public class DatabaseConfig {
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS format VARCHAR(20) DEFAULT NULL");
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS series VARCHAR(200) DEFAULT NULL");
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS series_number NUMERIC(6,2) DEFAULT NULL");
+            stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS purchased_at DATE DEFAULT NULL");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_books_series_lower ON books(LOWER(series))");
         } catch (SQLException e) {
             throw new RuntimeException("Failed to run migrations", e);

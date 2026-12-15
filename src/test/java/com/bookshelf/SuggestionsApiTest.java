@@ -131,6 +131,29 @@ public class SuggestionsApiTest {
     }
 
     @Test
+    void groupCarriesLatestPurchaseDateOfOwnedBooks() throws Exception {
+        for (String[] b : new String[][]{{"1", "2019-03-01"}, {"2", "2023-07-15"}, {"3", null}}) {
+            JsonObject j = new JsonObject();
+            j.addProperty("title", "Cradle " + b[0]);
+            j.addProperty("author", "A");
+            j.addProperty("series", "Cradle");
+            j.addProperty("seriesNumber", Integer.parseInt(b[0]));
+            j.addProperty("readStatus", "FINISHED");
+            if (b[1] != null) j.addProperty("purchasedAt", b[1]);
+            assertEquals(201, call("POST", "/books", j.toString()).statusCode());
+        }
+        book("Book of Ash 1", "Ash", 1);
+        put("Cradle", "{\"number\":4,\"title\":\"Four\"}");
+        put("Ash", "{\"number\":2,\"title\":\"Two\"}");
+        JsonArray groups = arr(call("GET", "/suggestions", null));
+        for (var g : groups) {
+            JsonObject o = g.getAsJsonObject();
+            if (o.get("series").getAsString().equals("Cradle")) assertEquals("2023-07-15", o.get("lastPurchasedAt").getAsString());
+            else assertTrue(o.get("lastPurchasedAt").isJsonNull());
+        }
+    }
+
+    @Test
     void putThenGetSuggestions() throws Exception {
         book("Unsouled", "Cradle", 1);
         var res = put("Cradle", "{\"number\":2,\"title\":\"Soulsmith\",\"releaseDate\":\"2000-01-01\"}");

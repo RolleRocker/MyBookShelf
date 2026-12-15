@@ -155,8 +155,8 @@ public class JdbcBookRepository implements BookRepository {
                 INSERT INTO books (id, title, author, genre, rating, isbn, publisher, publish_date,
                     page_count, subjects, read_status, cover_data, cover_url, reading_progress,
                     review, started_at, finished_at, created_at, updated_at,
-                    format, series, series_number)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    format, series, series_number, purchased_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -180,6 +180,7 @@ public class JdbcBookRepository implements BookRepository {
             stmt.setTimestamp(18, Timestamp.from(book.getCreatedAt()));
             stmt.setTimestamp(19, Timestamp.from(book.getUpdatedAt()));
             setFormatAndSeries(stmt, 20, book);
+            setNullableDate(stmt, 23, book.getPurchasedAt());
             stmt.executeUpdate();
             return book;
         } catch (SQLException e) {
@@ -194,7 +195,7 @@ public class JdbcBookRepository implements BookRepository {
                     publisher = ?, publish_date = ?, page_count = ?, subjects = ?,
                     read_status = ?, cover_data = ?, cover_url = ?, reading_progress = ?,
                     review = ?, started_at = ?, finished_at = ?, updated_at = ?,
-                    format = ?, series = ?, series_number = ?
+                    format = ?, series = ?, series_number = ?, purchased_at = ?
                 WHERE id = ?
                 """;
         try (Connection conn = dataSource.getConnection();
@@ -217,7 +218,8 @@ public class JdbcBookRepository implements BookRepository {
             setNullableDate(stmt, 16, book.getFinishedAt());
             stmt.setTimestamp(17, Timestamp.from(book.getUpdatedAt()));
             setFormatAndSeries(stmt, 18, book);
-            stmt.setObject(21, id);
+            setNullableDate(stmt, 21, book.getPurchasedAt());
+            stmt.setObject(22, id);
             int rows = stmt.executeUpdate();
             return rows > 0 ? Optional.of(book) : Optional.empty();
         } catch (SQLException e) {

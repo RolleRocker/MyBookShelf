@@ -136,6 +136,13 @@ public class BookController {
                     field = "";
                 }
 
+                if (field.equals("purchased")) {
+                    // Books without a purchase date stay last in both directions
+                    Comparator<String> dates = desc ? Comparator.<String>reverseOrder() : Comparator.<String>naturalOrder();
+                    books = books.stream().sorted(Comparator.comparing(Book::getPurchasedAt, Comparator.nullsLast(dates))).toList();
+                    field = "";
+                }
+
                 Comparator<Book> comparator = switch (field) {
                     case "title" -> Comparator.comparing(b ->
                         b.getTitle() != null ? b.getTitle().toLowerCase() : ""
@@ -266,6 +273,7 @@ public class BookController {
             book.setReview(getStringField(json, "review"));
             book.setStartedAt(getStringField(json, "startedAt"));
             book.setFinishedAt(getStringField(json, "finishedAt"));
+            book.setPurchasedAt(getStringField(json, "purchasedAt"));
             book.setFormat(parseFormat(json));
             book.setSeries(getStringField(json, "series"));
             book.setSeriesNumber(safeGetDouble(json, "seriesNumber"));
@@ -324,6 +332,7 @@ public class BookController {
             if (json.has("subjects")) book.setSubjects(subjects);
             if (json.has("startedAt")) book.setStartedAt(getStringField(json, "startedAt"));
             if (json.has("finishedAt")) book.setFinishedAt(getStringField(json, "finishedAt"));
+            if (json.has("purchasedAt")) book.setPurchasedAt(getStringField(json, "purchasedAt"));
             if (json.has("format")) book.setFormat(format);
             if (json.has("series")) book.setSeries(getStringField(json, "series"));
             if (json.has("seriesNumber")) book.setSeriesNumber(seriesNumber);

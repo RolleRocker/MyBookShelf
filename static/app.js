@@ -861,6 +861,7 @@ function openEditModal(bookId) {
   // Set date fields
   document.getElementById("edit-started").value = book.startedAt || "";
   document.getElementById("edit-finished").value = book.finishedAt || "";
+  document.getElementById("edit-purchased").value = book.purchasedAt || "";
 
   // Populate shelf checkboxes
   populateBookShelfCheckboxes(book);
@@ -927,6 +928,7 @@ async function submitEdit(e) {
   const finishedVal = document.getElementById("edit-finished").value;
   updates.startedAt = startedVal || null;
   updates.finishedAt = finishedVal || null;
+  updates.purchasedAt = document.getElementById("edit-purchased").value || null;
 
   try {
     const updated = await apiPut(`/books/${id}`, updates);
@@ -3094,6 +3096,13 @@ function sortSuggestionGroups(groups, sort) {
     sorted.sort((a, b) => {
       const da = nextReleaseDate(a), db = nextReleaseDate(b);
       if (da && db && da !== db) return da < db ? -1 : 1;
+      return (!da - !db) || bySeries(a, b);
+    });
+  } else if (sort === "recent") {
+    // Series whose latest owned book was bought most recently first; undated last
+    sorted.sort((a, b) => {
+      const da = a.lastPurchasedAt, db = b.lastPurchasedAt;
+      if (da && db && da !== db) return da > db ? -1 : 1;
       return (!da - !db) || bySeries(a, b);
     });
   } else if (sort === "series") {

@@ -98,7 +98,7 @@ class JdbcFormatSeriesTest {
     void migrationsAreIdempotent() throws Exception {
         assertDoesNotThrow(db::runMigrations);
         assertDoesNotThrow(db::runMigrations);
-        assertTrue(columns("books").containsAll(Set.of("format", "series", "series_number")));
+        assertTrue(columns("books").containsAll(Set.of("format", "series", "series_number", "purchased_at")));
         assertTrue(columns("series").containsAll(
             Set.of("name_key", "name", "latest_released", "upcoming", "checked_at", "notes", "updated_at")));
     }
@@ -113,6 +113,17 @@ class JdbcFormatSeriesTest {
         assertEquals(BookFormat.AUDIOBOOK, r.getFormat());
         assertEquals("Cradle", r.getSeries());
         assertEquals(10.0, r.getSeriesNumber());
+    }
+
+    @Test
+    void purchasedAtRoundTripsThroughSaveAndUpdate() {
+        Book b = book("Bought", BookFormat.AUDIOBOOK, "S", 1.0);
+        b.setPurchasedAt("2020-02-29");
+        books.save(b);
+        assertEquals("2020-02-29", books.findById(b.getId()).orElseThrow().getPurchasedAt());
+        b.setPurchasedAt(null);
+        books.update(b.getId(), b);
+        assertNull(books.findById(b.getId()).orElseThrow().getPurchasedAt());
     }
 
     @Test

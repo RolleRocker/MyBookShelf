@@ -246,6 +246,7 @@
                     <option value="author,asc">Author A–Z</option>
                     <option value="rating,desc">Highest Rated</option>
                     <option value="created,desc">Recently Added</option>
+                    <option value="purchased,desc">Recently Bought</option>
                     <option value="series,asc">Series</option>
                 </select>
                 <button
@@ -355,6 +356,7 @@
                             <option value="series">Sort: Series A–Z</option>
                             <option value="author">Sort: Author</option>
                             <option value="next">Sort: Next release</option>
+                            <option value="recent">Sort: Recently bought</option>
                         </select>
                     </div>
                     <div id="suggestions-list"></div>
@@ -548,6 +550,10 @@
                             <div class="date-field">
                                 <label for="edit-finished">Finished</label>
                                 <input type="date" id="edit-finished" />
+                            </div>
+                            <div class="date-field">
+                                <label for="edit-purchased">Bought</label>
+                                <input type="date" id="edit-purchased" />
                             </div>
                         </div>
                     </div>

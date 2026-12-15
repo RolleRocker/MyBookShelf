@@ -1581,6 +1581,40 @@ public class BookApiTest {
     }
 
     @Test
+    void purchasedAtRoundTripsOnCreateAndUpdate() throws Exception {
+        var res = post("/books", "{\"title\":\"P\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"2024-05-06\"}");
+        assertEquals(201, res.statusCode(), res.body());
+        JsonObject body = JsonParser.parseString(res.body()).getAsJsonObject();
+        assertEquals("2024-05-06", body.get("purchasedAt").getAsString());
+        String id = body.get("id").getAsString();
+        // A PUT without purchasedAt leaves it alone; explicit null clears it
+        var kept = JsonParser.parseString(put("/books/" + id, "{\"rating\":4}").body()).getAsJsonObject();
+        assertEquals("2024-05-06", kept.get("purchasedAt").getAsString());
+        var cleared = JsonParser.parseString(put("/books/" + id, "{\"purchasedAt\":null}").body()).getAsJsonObject();
+        assertTrue(cleared.get("purchasedAt").isJsonNull());
+    }
+
+    @Test
+    void purchasedAtIsValidated() throws Exception {
+        assertEquals(400, post("/books", "{\"title\":\"P\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"2099-01-01\"}").statusCode());
+        assertEquals(400, post("/books", "{\"title\":\"P\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"06-05-2024\"}").statusCode());
+    }
+
+    @Test
+    void sortByPurchasedPutsUndatedBooksLast() throws Exception {
+        post("/books", "{\"title\":\"Old\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"2015-01-01\"}");
+        post("/books", "{\"title\":\"None\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\"}");
+        post("/books", "{\"title\":\"New\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"purchasedAt\":\"2025-01-01\"}");
+        for (String dir : new String[]{"desc", "asc"}) {
+            var arr = JsonParser.parseString(get("/books?sort=purchased," + dir).body()).getAsJsonArray();
+            java.util.List<String> titles = new java.util.ArrayList<>();
+            arr.forEach(e -> titles.add(e.getAsJsonObject().get("title").getAsString()));
+            assertEquals(dir.equals("desc") ? java.util.List.of("New", "Old", "None") : java.util.List.of("Old", "New", "None"),
+                    titles.stream().filter(t -> t.equals("Old") || t.equals("New") || t.equals("None")).toList(), dir);
+        }
+    }
+
+    @Test
     void testUserProvidedDatesPreserved() throws Exception {
         JsonObject json = new JsonObject();
         json.addProperty("title", "Test");
@@ -2157,15 +2191,15 @@ public class BookApiTest {
             "format", "AUDIOBOOK", "series", "Cradle", "seriesNumber", 10)));
 
         String[] lines = get("/books/export").body().trim().split("\r\n|\n");
-        assertTrue(lines[0].endsWith(",format,series,seriesNumber"), lines[0]);
-        assertTrue(lines[1].endsWith(",AUDIOBOOK,Cradle,10"), lines[1]);
+        assertTrue(lines[0].endsWith(",format,series,seriesNumber,purchasedAt"), lines[0]);
+        assertTrue(lines[1].endsWith(",AUDIOBOOK,Cradle,10,"), lines[1]);
     }
 
     @Test
     void testImportFormatAndSeriesRoundTrip() throws Exception {
         post("/books", gson.toJson(java.util.Map.of(
             "title", "Prequel", "author", "Will Wight", "readStatus", "WANT_TO_READ",
-            "format", "EBOOK", "series", "Cradle", "seriesNumber", 0.5)));
+            "format", "EBOOK", "series", "Cradle", "seriesNumber", 0.5, "purchasedAt", "2021-06-30")));
 
         String csv = get("/books/export").body();
         repository.clear();
@@ -2177,6 +2211,7 @@ public class BookApiTest {
         assertEquals("EBOOK", b.get("format").getAsString());
         assertEquals("Cradle", b.get("series").getAsString());
         assertEquals(0.5, b.get("seriesNumber").getAsDouble(), 0.0001);
+        assertEquals("2021-06-30", b.get("purchasedAt").getAsString());
     }
 
     @Test
