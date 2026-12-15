@@ -910,6 +910,25 @@ public class ShelfApiTest {
     }
 
     @Test
+    void shelfSortByPurchasedKeepsUndatedLastInBothDirections() throws Exception {
+        String shelfId = createShelfAndGetId("Bought Sort");
+        String[][] books = {{"Old", "2015-01-01"}, {"None", null}, {"New", "2025-06-01"}};
+        for (String[] b : books) {
+            String json = "{\"title\":\"" + b[0] + "\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\""
+                + (b[1] != null ? ",\"purchasedAt\":\"" + b[1] + "\"" : "") + "}";
+            String id = JsonParser.parseString(post("/books", json).body()).getAsJsonObject().get("id").getAsString();
+            post("/shelves/" + shelfId + "/books", "{\"bookId\": \"" + id + "\"}");
+        }
+        for (String dir : new String[] {"desc", "asc"}) {
+            assertEquals(200, put("/shelves/" + shelfId, "{\"sortField\": \"purchased\", \"sortDirection\": \"" + dir + "\"}").statusCode());
+            JsonArray arr = JsonParser.parseString(get("/shelves/" + shelfId).body()).getAsJsonObject().getAsJsonArray("books");
+            java.util.List<String> titles = new java.util.ArrayList<>();
+            arr.forEach(e -> titles.add(e.getAsJsonObject().get("title").getAsString()));
+            assertEquals(dir.equals("desc") ? java.util.List.of("New", "Old", "None") : java.util.List.of("Old", "New", "None"), titles, dir);
+        }
+    }
+
+    @Test
     void t37_shelfSortByRatingWithUnrated() throws Exception {
         String shelfId = createShelfAndGetId("Rating Sort");
         String b1 = createBookAndGetId("Five Star", "A", "Fiction", 5, 100);

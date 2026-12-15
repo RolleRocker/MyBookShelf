@@ -11,3 +11,6 @@ covers/
 .env
 bin/
 .worktrees/
+
+# Zed editor settings (local)
+.zed/

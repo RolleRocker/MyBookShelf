@@ -423,6 +423,8 @@ public class JdbcShelfRepository implements ShelfRepository {
                                 ? Integer.compare(ry, rx)
                                 : Integer.compare(rx, ry);
                         };
+                    } else if ("purchased".equals(sortField)) {
+                        comparator = ShelfBookSort.byPurchased(desc);
                     } else {
                         comparator = switch (sortField) {
                             case "title" -> Comparator.comparing(
