@@ -92,6 +92,12 @@ public class InMemoryBookRepository implements BookRepository {
     }
 
     @Override
+    public void replaceCover(UUID bookId, byte[] coverData) {
+        Book book = store.get(bookId);
+        if (book != null) book.setCoverData(coverData);
+    }
+
+    @Override
     public void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData) {
         Book book = store.get(bookId);
         if (book == null) return;

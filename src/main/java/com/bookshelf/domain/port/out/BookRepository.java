@@ -21,4 +21,6 @@ public interface BookRepository {
     boolean delete(UUID id);
     /** Fills fields that are still null from enrichment; never overwrites user data. */
     void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData);
+    /** Overwrites the book's cover image (unlike applyMetadata, which only fills a missing one). */
+    void replaceCover(UUID bookId, byte[] coverData);
 }

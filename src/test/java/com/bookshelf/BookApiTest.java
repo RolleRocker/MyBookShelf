@@ -1605,6 +1605,16 @@ public class BookApiTest {
     }
 
     @Test
+    void updateStoresANewCoverUrl() throws Exception {
+        var res = post("/books", "{\"title\":\"C\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\"}");
+        String id = JsonParser.parseString(res.body()).getAsJsonObject().get("id").getAsString();
+        String url = "https://m.media-amazon.com/images/I/519KZlOwdLL._SL500_.jpg";
+        var upd = put("/books/" + id, "{\"coverUrl\":\"" + url + "\"}");
+        assertEquals(200, upd.statusCode(), upd.body());
+        assertEquals(url, JsonParser.parseString(get("/books/" + id).body()).getAsJsonObject().get("coverUrl").getAsString());
+    }
+
+    @Test
     void createRejectsOverlongCoverUrl() throws Exception {
         String url = "https://m.media-amazon.com/" + "a".repeat(2100);
         assertEquals(400, post("/books", "{\"title\":\"C\",\"author\":\"A\",\"readStatus\":\"WANT_TO_READ\",\"coverUrl\":\"" + url + "\"}").statusCode());

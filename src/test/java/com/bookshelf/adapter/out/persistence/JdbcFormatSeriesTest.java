@@ -127,6 +127,15 @@ class JdbcFormatSeriesTest {
     }
 
     @Test
+    void replaceCoverOverwritesAnExistingCover() {
+        Book b = book("Covered", BookFormat.AUDIOBOOK, "S", 1.0);
+        books.save(b);
+        books.applyMetadata(b.getId(), null, new byte[] {1, 2});
+        books.replaceCover(b.getId(), new byte[] {3, 4, 5});
+        assertArrayEquals(new byte[] {3, 4, 5}, books.findById(b.getId()).orElseThrow().getCoverData());
+    }
+
+    @Test
     void fractionalSeriesNumberRoundTrips() {
         Book half = book("Half", BookFormat.PRINT, "S", 0.5);
         Book quarter = book("Quarter", BookFormat.PRINT, "S", 0.25);

@@ -80,7 +80,7 @@ class FrontendSortTest {
         assertTrue(ct >= 0, "compareText not found");
         String code = "let currentSort = \"\";\n"
             + fn(js, "normalizeSeries") + fn(js, "compareBySeries") + fn(js, "getSortedBooks")
-            + js.substring(ct, js.indexOf(";\n", ct) + 2)
+            + js.substring(ct, js.indexOf('\n', ct) + 1) // one line; works with LF and CRLF checkouts
             + fn(js, "nextReleaseDate") + fn(js, "sortSuggestionGroups")
             + "const books = " + BOOKS + ";\nconst groups = " + GROUPS + ";\n"
             // Every option value of both selects, read from index.html

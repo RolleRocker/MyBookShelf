@@ -45,6 +45,22 @@ public class BookEnrichmentService implements BookEnricher {
         });
     }
 
+    @Override
+    public void replaceCoverAsync(UUID bookId, String coverUrl) {
+        executor.submit(() -> {
+            try {
+                byte[] coverData = fetcher.fetchCoverByUrl(coverUrl);
+                if (coverData != null) {
+                    repository.replaceCover(bookId, coverData);
+                } else {
+                    logger.warn("New cover for book {} could not be downloaded; keeping the old one", bookId);
+                }
+            } catch (Exception e) {
+                logger.error("Cover replacement failed for book {}", bookId, e);
+            }
+        });
+    }
+
     /**
      * Looks up metadata and cover by ISBN when there is one; if that gives no cover, falls
      * back to the cover URL from the metadata, then to the book's own cover URL.

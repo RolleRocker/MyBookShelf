@@ -240,6 +240,20 @@ public class JdbcBookRepository implements BookRepository {
     }
 
     @Override
+    public void replaceCover(UUID bookId, byte[] coverData) {
+        String sql = "UPDATE books SET cover_data = ?, updated_at = ? WHERE id = ?";
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setBytes(1, coverData);
+            stmt.setTimestamp(2, Timestamp.from(Instant.now()));
+            stmt.setObject(3, bookId);
+            stmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to replace cover", e);
+        }
+    }
+
+    @Override
     public void applyMetadata(UUID bookId, BookMetadata metadata, byte[] coverData) {
         String sql = """
                 UPDATE books SET

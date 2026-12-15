@@ -111,6 +111,28 @@ class BookEnrichmentServiceTest {
     }
 
     @Test
+    void replaceCoverOverwritesTheOldCover() {
+        Book b = saved(null, AUDIBLE_COVER);
+        repository.applyMetadata(b.getId(), null, new byte[] {9, 9});
+
+        service.replaceCoverAsync(b.getId(), AUDIBLE_COVER);
+        service.shutdown();
+
+        assertArrayEquals(JPEG, coverOf(b));
+    }
+
+    @Test
+    void failedReplaceKeepsTheOldCover() {
+        Book b = saved(null, AUDIBLE_COVER);
+        repository.applyMetadata(b.getId(), null, new byte[] {9, 9});
+
+        service.replaceCoverAsync(b.getId(), "https://m.media-amazon.com/images/I/missing.jpg");
+        service.shutdown();
+
+        assertArrayEquals(new byte[] {9, 9}, coverOf(b));
+    }
+
+    @Test
     void failedCoverDownloadLeavesBookWithoutCover() {
         Book b = saved(null, "https://m.media-amazon.com/images/I/missing.jpg");
 
