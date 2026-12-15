@@ -2151,6 +2151,64 @@ public class BookApiTest {
     }
 
     @Test
+    void testExportHasFormatAndSeriesColumns() throws Exception {
+        post("/books", gson.toJson(java.util.Map.of(
+            "title", "Skybreaker", "author", "Will Wight", "readStatus", "WANT_TO_READ",
+            "format", "AUDIOBOOK", "series", "Cradle", "seriesNumber", 10)));
+
+        String[] lines = get("/books/export").body().trim().split("\r\n|\n");
+        assertTrue(lines[0].endsWith(",format,series,seriesNumber"), lines[0]);
+        assertTrue(lines[1].endsWith(",AUDIOBOOK,Cradle,10"), lines[1]);
+    }
+
+    @Test
+    void testImportFormatAndSeriesRoundTrip() throws Exception {
+        post("/books", gson.toJson(java.util.Map.of(
+            "title", "Prequel", "author", "Will Wight", "readStatus", "WANT_TO_READ",
+            "format", "EBOOK", "series", "Cradle", "seriesNumber", 0.5)));
+
+        String csv = get("/books/export").body();
+        repository.clear();
+
+        var result = gson.fromJson(postCsv("/books/import", csv).body(), JsonObject.class);
+        assertEquals(1, result.get("imported").getAsInt());
+
+        var b = gson.fromJson(get("/books").body(), JsonArray.class).get(0).getAsJsonObject();
+        assertEquals("EBOOK", b.get("format").getAsString());
+        assertEquals("Cradle", b.get("series").getAsString());
+        assertEquals(0.5, b.get("seriesNumber").getAsDouble(), 0.0001);
+    }
+
+    @Test
+    void testImportOldCsvWithoutFormatColumns() throws Exception {
+        String csv = "id,title,author,genre,rating,isbn,publisher,publishDate,pageCount,subjects,"
+            + "readStatus,readingProgress,review,startedAt,finishedAt,coverUrl,createdAt\r\n"
+            + ",Old Book,Old Author,,0,,,,,,WANT_TO_READ,,,,,,\r\n";
+
+        var result = gson.fromJson(postCsv("/books/import", csv).body(), JsonObject.class);
+        assertEquals(1, result.get("imported").getAsInt());
+        assertEquals(0, result.get("errors").getAsInt());
+
+        var b = gson.fromJson(get("/books").body(), JsonArray.class).get(0).getAsJsonObject();
+        assertTrue(b.get("format") == null || b.get("format").isJsonNull());
+        assertTrue(b.get("series") == null || b.get("series").isJsonNull());
+        assertTrue(b.get("seriesNumber") == null || b.get("seriesNumber").isJsonNull());
+    }
+
+    @Test
+    void testImportUnknownFormatCountsAsRowError() throws Exception {
+        String csv = "title,author,readStatus,format\n"
+            + "Good,Author,WANT_TO_READ,PRINT\n"
+            + "Bad,Author,WANT_TO_READ,VINYL\n";
+
+        var result = gson.fromJson(postCsv("/books/import", csv).body(), JsonObject.class);
+        assertEquals(1, result.get("imported").getAsInt());
+        assertEquals(1, result.get("errors").getAsInt());
+        String reason = result.getAsJsonArray("details").get(0).getAsJsonObject().get("reason").getAsString();
+        assertEquals("format must be one of AUDIOBOOK, EBOOK, PRINT", reason);
+    }
+
+    @Test
     void testImportMyBookShelfCsv() throws Exception {
         // Create books, export, clear, re-import
         post("/books", gson.toJson(java.util.Map.of(
