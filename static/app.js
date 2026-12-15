@@ -2962,6 +2962,7 @@ let seriesBookInitial = null;
 
 document.getElementById("suggestions-toggle")?.addEventListener("click", toggleSuggestions);
 document.getElementById("suggestions-filter")?.addEventListener("input", renderSuggestions);
+document.getElementById("suggestions-sort")?.addEventListener("change", renderSuggestions);
 document.querySelectorAll('input[name="suggestions-status"]').forEach((r) =>
   r.addEventListener("change", loadSuggestions));
 document.getElementById("series-book-close")?.addEventListener("click", closeSeriesBookDialog);
@@ -3075,11 +3076,39 @@ function createSuggestionCard(group, b) {
   return card;
 }
 
+const compareText = (a, b) => (a || "").localeCompare(b || "", undefined, { sensitivity: "base" });
+
+// Earliest release date among the group's upcoming books; null when none has a date.
+function nextReleaseDate(g) {
+  const dates = g.books.filter((b) => b.upcoming && b.releaseDate).map((b) => b.releaseDate).sort();
+  return dates.length ? dates[0] : null;
+}
+
+// Server order is "series with books out first, then A–Z"; the panel's sort select re-orders it.
+function sortSuggestionGroups(groups, sort) {
+  const bySeries = (a, b) => compareText(a.series, b.series);
+  const sorted = groups.slice();
+  if (sort === "author") {
+    sorted.sort((a, b) => (!a.author - !b.author) || compareText(a.author, b.author) || bySeries(a, b));
+  } else if (sort === "next") {
+    sorted.sort((a, b) => {
+      const da = nextReleaseDate(a), db = nextReleaseDate(b);
+      if (da && db && da !== db) return da < db ? -1 : 1;
+      return (!da - !db) || bySeries(a, b);
+    });
+  } else if (sort === "series") {
+    sorted.sort(bySeries);
+  }
+  return sorted;
+}
+
 function renderSuggestions() {
   const list = document.getElementById("suggestions-list");
   list.textContent = "";
   const q = document.getElementById("suggestions-filter").value.trim().toLowerCase();
-  const groups = suggestionsData.filter((g) => !q || g.series.toLowerCase().includes(q));
+  const sort = document.getElementById("suggestions-sort")?.value || "series";
+  const groups = sortSuggestionGroups(
+    suggestionsData.filter((g) => !q || g.series.toLowerCase().includes(q)), sort);
   if (groups.length === 0) {
     const p = document.createElement("p");
     p.className = "stat-empty";
