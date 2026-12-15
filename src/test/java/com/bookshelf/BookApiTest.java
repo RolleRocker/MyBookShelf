@@ -2617,4 +2617,101 @@ public class BookApiTest {
                 "HTTP/2.0 should be rejected: " + response);
         }
     }
+
+    // --- Format and series ---
+
+    private String bookWithSeries(String title, String format, String series, Double number) {
+        JsonObject json = new JsonObject();
+        json.addProperty("title", title);
+        json.addProperty("author", "A");
+        json.addProperty("readStatus", "WANT_TO_READ");
+        if (format != null) json.addProperty("format", format);
+        if (series != null) json.addProperty("series", series);
+        if (number != null) json.addProperty("seriesNumber", number);
+        return json.toString();
+    }
+
+    private JsonArray listBooks(String query) throws Exception {
+        var res = get("/books" + query);
+        assertEquals(200, res.statusCode(), res.body());
+        return JsonParser.parseString(res.body()).getAsJsonArray();
+    }
+
+    @Test
+    void testCreateWithFormatAndSeries() throws Exception {
+        var res = post("/books", bookWithSeries("Reaper", "AUDIOBOOK", "Cradle", 10.0));
+        assertEquals(201, res.statusCode(), res.body());
+        JsonObject b = JsonParser.parseString(res.body()).getAsJsonObject();
+        assertEquals("AUDIOBOOK", b.get("format").getAsString());
+        assertEquals("Cradle", b.get("series").getAsString());
+        assertEquals(10.0, b.get("seriesNumber").getAsDouble());
+    }
+
+    @Test
+    void testUnknownFormatIs400() throws Exception {
+        var res = post("/books", bookWithSeries("Reaper", "VINYL", null, null));
+        assertEquals(400, res.statusCode());
+        assertEquals("format must be one of AUDIOBOOK, EBOOK, PRINT",
+            JsonParser.parseString(res.body()).getAsJsonObject().get("error").getAsString());
+    }
+
+    @Test
+    void testUpdateKeepsSeriesWhenOmittedAndClearsOnNull() throws Exception {
+        var created = post("/books", bookWithSeries("Reaper", "EBOOK", "Cradle", 10.0));
+        String id = getIdFromResponse(created);
+
+        var kept = put("/books/" + id, "{\"title\":\"X\"}");
+        assertEquals(200, kept.statusCode(), kept.body());
+        JsonObject k = JsonParser.parseString(kept.body()).getAsJsonObject();
+        assertEquals("EBOOK", k.get("format").getAsString());
+        assertEquals("Cradle", k.get("series").getAsString());
+        assertEquals(10.0, k.get("seriesNumber").getAsDouble());
+
+        var cleared = put("/books/" + id, "{\"series\":null,\"format\":null}");
+        assertEquals(200, cleared.statusCode(), cleared.body());
+        JsonObject c = JsonParser.parseString(cleared.body()).getAsJsonObject();
+        assertTrue(c.get("format").isJsonNull());
+        assertTrue(c.get("series").isJsonNull());
+    }
+
+    @Test
+    void testFilterByFormat() throws Exception {
+        post("/books", bookWithSeries("One", "AUDIOBOOK", null, null));
+        post("/books", bookWithSeries("Two", "PRINT", null, null));
+        assertEquals(1, listBooks("?format=AUDIOBOOK").size());
+        assertEquals(1, listBooks("?format=audiobook").size());
+        var bad = get("/books?format=VINYL");
+        assertEquals(400, bad.statusCode());
+        assertEquals("format must be one of AUDIOBOOK, EBOOK, PRINT",
+            JsonParser.parseString(bad.body()).getAsJsonObject().get("error").getAsString());
+    }
+
+    @Test
+    void testFilterBySeriesCombinesWithSearchAndPaging() throws Exception {
+        post("/books", bookWithSeries("Reaper", null, "Cradle", 10.0));
+        post("/books", bookWithSeries("Blackflame", null, "Cradle", 4.0));
+        post("/books", bookWithSeries("Reaper Man", null, "Discworld", 11.0));
+        var res = get("/books?series=cradle&search=Reaper&page=1");
+        assertEquals(200, res.statusCode(), res.body());
+        JsonObject page = JsonParser.parseString(res.body()).getAsJsonObject();
+        assertEquals(1, page.getAsJsonArray("books").size());
+        assertEquals("Reaper", page.getAsJsonArray("books").get(0).getAsJsonObject().get("title").getAsString());
+        assertEquals(1, page.get("totalItems").getAsInt());
+    }
+
+    @Test
+    void testSortBySeries() throws Exception {
+        post("/books", bookWithSeries("Cradle 2", null, "Cradle", 2.0));
+        post("/books", bookWithSeries("Cradle 1", null, "Cradle", 1.0));
+        post("/books", bookWithSeries("Arcane 1", null, "Arcane", 1.0));
+        post("/books", bookWithSeries("Loner", null, null, null));
+        assertEquals(List.of("Arcane 1", "Cradle 1", "Cradle 2", "Loner"), titles(listBooks("?sort=series,asc")));
+        assertEquals(List.of("Cradle 2", "Cradle 1", "Arcane 1", "Loner"), titles(listBooks("?sort=series,desc")));
+    }
+
+    private List<String> titles(JsonArray books) {
+        List<String> out = new ArrayList<>();
+        for (var e : books) out.add(e.getAsJsonObject().get("title").getAsString());
+        return out;
+    }
 }
