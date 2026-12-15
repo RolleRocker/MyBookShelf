@@ -132,6 +132,26 @@ public class DatabaseConfig {
             throw new RuntimeException("Failed to run shelves migration", e);
         }
 
+        // Series: user-maintained facts about a series (membership is derived from books.series)
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute(
+                """
+                CREATE TABLE IF NOT EXISTS series (
+                    name_key      VARCHAR(200) PRIMARY KEY,
+                    name          VARCHAR(200) NOT NULL,
+                    latest_released VARCHAR(500),
+                    upcoming        VARCHAR(500),
+                    checked_at      DATE,
+                    notes           TEXT,
+                    updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
+                );
+                """
+            );
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to run series migration", e);
+        }
+
         // Half-star ratings migration: double existing ratings from 1-5 to 2-10 scale
         // Guarded by column type check so it's idempotent (only runs once)
         try (Connection conn = dataSource.getConnection();
