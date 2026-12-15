@@ -90,7 +90,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 486 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+All 590 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -322,7 +322,7 @@ static/
 ## Testing
 
 ```bash
-# Run all unit tests (392 tests)
+# Run all unit tests (590 tests)
 ./gradlew test
 
 # Run integration tests (11 tests, requires network)

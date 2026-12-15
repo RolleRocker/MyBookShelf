@@ -330,6 +330,14 @@ public class McpToolHandler {
         if (b.getReadingProgress() != null && b.getReadStatus() == ReadStatus.READING) {
             sb.append(" (").append(b.getReadingProgress()).append("% progress)");
         }
+        if (b.getSeries() != null && !b.getSeries().isBlank()) {
+            sb.append(" [").append(b.getSeries().trim());
+            Double n = b.getSeriesNumber();
+            if (n != null) {
+                sb.append(" #").append(n == Math.floor(n) ? String.valueOf((long) (double) n) : String.valueOf(n));
+            }
+            sb.append("]");
+        }
         return sb.toString();
     }
 

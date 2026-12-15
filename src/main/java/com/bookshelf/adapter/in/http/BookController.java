@@ -121,13 +121,13 @@ public class BookController {
                 if (field.equals("series")) {
                     // Unseried books stay last in both directions
                     Comparator<Book> bySeries = Comparator.comparing(
-                        (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase() : null,
+                        (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase(java.util.Locale.ROOT) : null,
                         Comparator.nullsLast(Comparator.<String>naturalOrder())
                     ).thenComparing(Book::getSeriesNumber, Comparator.nullsLast(Comparator.<Double>naturalOrder()))
                      .thenComparing(b -> b.getTitle() != null ? b.getTitle().toLowerCase() : "");
                     Comparator<Book> seriesOrder = desc
                         ? Comparator.comparing(
-                            (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase() : null,
+                            (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase(java.util.Locale.ROOT) : null,
                             Comparator.nullsLast(Comparator.<String>reverseOrder())
                         ).thenComparing(Book::getSeriesNumber, Comparator.nullsLast(Comparator.<Double>reverseOrder()))
                          .thenComparing(b -> b.getTitle() != null ? b.getTitle().toLowerCase() : "")

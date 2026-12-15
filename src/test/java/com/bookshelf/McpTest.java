@@ -477,13 +477,17 @@ public class McpTest {
     // --- Format and series ---
 
     private void addSeriesBook(String title, String format, String series, double number) throws Exception {
+        addSeriesBook(title, format, series, Double.valueOf(number));
+    }
+
+    private void addSeriesBook(String title, String format, String series, Double number) throws Exception {
         JsonObject book = new JsonObject();
         book.addProperty("title", title);
         book.addProperty("author", "Will Wight");
         book.addProperty("readStatus", "FINISHED");
         if (format != null) book.addProperty("format", format);
         if (series != null) book.addProperty("series", series);
-        if (series != null) book.addProperty("seriesNumber", number);
+        if (series != null && number != null) book.addProperty("seriesNumber", number);
         client.send(HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/books"))
                 .header("Content-Type", "application/json")
@@ -512,6 +516,17 @@ public class McpTest {
         assertTrue(both.contains("Soulsmith") && !both.contains("Unsouled"), both);
 
         assertEquals("format must be one of AUDIOBOOK, EBOOK, PRINT", callText("list_books", "{\"format\":\"vinyl\"}"));
+    }
+
+    @Test
+    void t80b_listBooksShowsSeries() throws Exception {
+        addSeriesBook("Unsouled", "AUDIOBOOK", "Cradle Line", 1);
+        addSeriesBook("Half", "EBOOK", "Cradle Line", 1.5);
+        addSeriesBook("Solo", "EBOOK", "Cradle Line", (Double) null);
+        String text = callText("list_books", "{\"series\":\"Cradle Line\"}");
+        assertTrue(text.contains("[Cradle Line #1]") && !text.contains("#1.0"), text);
+        assertTrue(text.contains("[Cradle Line #1.5]"), text);
+        assertTrue(text.contains("[Cradle Line]"), text);
     }
 
     @Test

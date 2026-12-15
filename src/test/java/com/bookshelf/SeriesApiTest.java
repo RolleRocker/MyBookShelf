@@ -174,6 +174,20 @@ public class SeriesApiTest {
     }
 
     @Test
+    void renameOntoExistingSeriesViaHttpKeepsTargetFields() throws Exception {
+        book("Unsouled", "Old", 1.0, "FINISHED");
+        book("Soulsmith", "New", 1.0, "FINISHED");
+        assertEquals(200, call("PUT", "/series?name=New",
+            "{\"latestReleased\":\"target latest\",\"notes\":\"target notes\"}").statusCode());
+        var res = call("PUT", "/series?name=Old",
+            "{\"name\":\"New\",\"latestReleased\":\"req\",\"notes\":null,\"upcoming\":\"req up\",\"checkedAt\":\"2026-12-15\"}");
+        assertEquals(200, res.statusCode());
+        assertEquals("target latest", obj(res).get("latestReleased").getAsString());
+        assertEquals("target notes", obj(res).get("notes").getAsString());
+        assertEquals("req up", obj(res).get("upcoming").getAsString());
+    }
+
+    @Test
     void putValidationIs400() throws Exception {
         book("Unsouled", "Cradle", 1.0, "FINISHED");
         assertEquals(400, call("PUT", "/series?name=Cradle", "{\"checkedAt\":\"yesterday\"}").statusCode());

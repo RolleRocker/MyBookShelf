@@ -431,6 +431,18 @@ function getSortedBooks(books) {
   });
 }
 
+/** Format and series filters, shared by the library and shelf views. */
+function applyFormatSeriesFilters(books) {
+  if (currentFormat) {
+    books = books.filter((b) => b.format === currentFormat);
+  }
+  if (currentSeriesFilter) {
+    const key = normalizeSeries(currentSeriesFilter);
+    books = books.filter((b) => normalizeSeries(b.series) === key);
+  }
+  return books;
+}
+
 function getFilteredBooks() {
   let books = allBooks.filter((b) => !pendingDeletes.has(b.id));
   if (searchQuery) {
@@ -447,13 +459,7 @@ function getFilteredBooks() {
       (b) => b.subjects && b.subjects.some((s) => s.toLowerCase() === sq),
     );
   }
-  if (currentFormat) {
-    books = books.filter((b) => b.format === currentFormat);
-  }
-  if (currentSeriesFilter) {
-    const key = normalizeSeries(currentSeriesFilter);
-    books = books.filter((b) => normalizeSeries(b.series) === key);
-  }
+  books = applyFormatSeriesFilters(books);
   if (currentFilter !== "all") {
     books = books.filter((b) => b.readStatus === currentFilter);
   }
@@ -1684,6 +1690,7 @@ function renderShelfView() {
         (b) => b.subjects && b.subjects.some((s) => s.toLowerCase() === sq),
       );
     }
+    filtered = applyFormatSeriesFilters(filtered);
     if (currentFilter !== "all") {
       filtered = filtered.filter((b) => b.readStatus === currentFilter);
     }
@@ -2750,6 +2757,7 @@ let seriesData = [];
 const seriesPanel = document.getElementById("series-panel");
 const seriesEditDialog = document.getElementById("series-edit-dialog");
 let seriesEditing = null;
+let seriesEditInitial = null; // form values as opened, to send only what the user changed
 
 document.getElementById("series-toggle")?.addEventListener("click", toggleSeries);
 document.getElementById("series-filter")?.addEventListener("input", renderSeriesPanel);
@@ -2853,9 +2861,21 @@ function openSeriesEdit(s) {
   document.getElementById("series-edit-name").value = s.name;
   document.getElementById("series-edit-latest").value = s.latestReleased || "";
   document.getElementById("series-edit-upcoming").value = s.upcoming || "";
+  const now = new Date();
+  const localToday = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
   document.getElementById("series-edit-checked").value =
-    s.checkedAt || new Date().toISOString().slice(0, 10);
+    s.checkedAt || localToday;
   document.getElementById("series-edit-notes").value = s.notes || "";
+  seriesEditInitial = {
+    latestReleased: s.latestReleased || null,
+    upcoming: s.upcoming || null,
+    checkedAt: s.checkedAt || localToday,
+    notes: s.notes || null,
+  };
   seriesEditDialog.hidden = false;
   document.getElementById("series-edit-latest").focus();
 }
@@ -2863,24 +2883,41 @@ function openSeriesEdit(s) {
 function closeSeriesEdit() {
   seriesEditDialog.hidden = true;
   seriesEditing = null;
+  seriesEditInitial = null;
 }
 
 async function submitSeriesEdit(e) {
   e.preventDefault();
   if (!seriesEditing) return;
   const val = (id) => document.getElementById(id).value.trim() || null;
-  const body = {
+  const form = {
     latestReleased: val("series-edit-latest"),
     upcoming: val("series-edit-upcoming"),
     checkedAt: val("series-edit-checked"),
     notes: val("series-edit-notes"),
   };
+  // Send only what the user changed, so a rename onto an existing series
+  // cannot overwrite that series' own fields with the form's old values.
+  const body = {};
+  for (const key of Object.keys(form)) {
+    if (form[key] !== seriesEditInitial[key]) body[key] = form[key];
+  }
+  const oldName = seriesEditing.name;
   const newName = document.getElementById("series-edit-name").value.trim();
-  if (newName && newName !== seriesEditing.name) body.name = newName;
+  const renamed = newName && newName !== oldName;
+  if (renamed) body.name = newName;
   try {
-    await apiPut("/series?name=" + encodeURIComponent(seriesEditing.name), body);
+    await apiPut("/series?name=" + encodeURIComponent(oldName), body);
     closeSeriesEdit();
     showToast("Series saved");
+    if (renamed) {
+      seriesNamesLoaded = false;
+      if (normalizeSeries(currentSeriesFilter) === normalizeSeries(oldName)) {
+        currentSeriesFilter = newName;
+      }
+      await loadBooks();
+      refreshCurrentView();
+    }
     await loadSeries();
   } catch (err) {
     showToast(err.message || "Failed to save series", "error");

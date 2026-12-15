@@ -72,12 +72,14 @@ public class SeriesService {
 
         Series row = series.findByName(name).orElse(null);
         String finalName = group.get(0).getSeries();
+        boolean ontoStoredTarget = false;
         if (newName != null) {
             finalName = newName;
             String newKey = Series.key(newName);
             renameBooks(group, newName);
             if (!newKey.equals(oldKey)) {
                 Series target = series.findByName(newName).orElse(null);
+                ontoStoredTarget = target != null;
                 if (row != null) {
                     series.delete(name);
                     row = merge(target, row);
@@ -94,10 +96,16 @@ public class SeriesService {
                 k -> k.equals("latestReleased") || k.equals("upcoming") || k.equals("notes") || k.equals("checkedAt"));
         if (row == null && storedFieldGiven) row = new Series(finalName);
         if (row != null) {
-            if (fields.containsKey("latestReleased")) row.setLatestReleased(text(fields, "latestReleased", MAX_RELEASE_LENGTH));
-            if (fields.containsKey("upcoming")) row.setUpcoming(text(fields, "upcoming", MAX_RELEASE_LENGTH));
-            if (fields.containsKey("notes")) row.setNotes(text(fields, "notes", MAX_NOTES_LENGTH));
-            if (fields.containsKey("checkedAt")) row.setCheckedAt(date(fields));
+            // Renaming onto an existing series: the target's own values win, the request only fills gaps.
+            boolean gapsOnly = ontoStoredTarget;
+            if (fields.containsKey("latestReleased") && (!gapsOnly || row.getLatestReleased() == null))
+                row.setLatestReleased(text(fields, "latestReleased", MAX_RELEASE_LENGTH));
+            if (fields.containsKey("upcoming") && (!gapsOnly || row.getUpcoming() == null))
+                row.setUpcoming(text(fields, "upcoming", MAX_RELEASE_LENGTH));
+            if (fields.containsKey("notes") && (!gapsOnly || row.getNotes() == null))
+                row.setNotes(text(fields, "notes", MAX_NOTES_LENGTH));
+            if (fields.containsKey("checkedAt") && (!gapsOnly || row.getCheckedAt() == null))
+                row.setCheckedAt(date(fields));
             row.setUpdatedAt(Instant.now());
             series.upsert(row);
         }

@@ -280,4 +280,25 @@ class SeriesServiceTest {
         assertTrue(stored.findByName("Old").isEmpty());
         assertEquals(1, stored.findAll().size());
     }
+
+    @Test
+    void renameOntoExistingSeriesIgnoresRequestFieldsThatTargetAlreadyHas() {
+        add("Old", 1.0, ReadStatus.FINISHED);
+        add("New", 2.0, ReadStatus.FINISHED);
+        Series target = new Series("New");
+        target.setLatestReleased("target latest");
+        target.setNotes("target notes");
+        stored.upsert(target);
+
+        Map<String, Object> req = new java.util.HashMap<>();
+        req.put("name", "New");
+        req.put("latestReleased", "request latest");
+        req.put("notes", null);
+        req.put("upcoming", "request upcoming");
+        SeriesOverview o = service.update("Old", req);
+
+        assertEquals("target latest", o.latestReleased);
+        assertEquals("target notes", o.notes);
+        assertEquals("request upcoming", o.upcoming);
+    }
 }
