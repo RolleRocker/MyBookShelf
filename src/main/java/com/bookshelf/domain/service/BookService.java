@@ -31,6 +31,8 @@ public class BookService {
     public static final int MAX_COVER_URL_LENGTH = 2048;
     public static final int MAX_SUBJECTS_COUNT = 50;
     public static final int MAX_SUBJECT_LENGTH = 200;
+    public static final int MAX_SERIES_LENGTH = 200;
+    public static final int MAX_SERIES_NUMBER = 9999;
 
     private static final String RATING_ERROR = "Rating must be between 0.5 and 5 in 0.5 increments";
 
@@ -196,6 +198,17 @@ public class BookService {
         checkLength(book.getPublishDate(), "publishDate", MAX_PUBLISH_DATE_LENGTH);
         checkLength(book.getReview(), "review", MAX_REVIEW_LENGTH);
         checkLength(book.getCoverUrl(), "coverUrl", MAX_COVER_URL_LENGTH);
+
+        if (book.getSeries() != null) {
+            String series = book.getSeries().trim();
+            book.setSeries(series.isEmpty() ? null : series);
+        }
+        checkLength(book.getSeries(), "series", MAX_SERIES_LENGTH);
+        Double seriesNumber = book.getSeriesNumber();
+        if (seriesNumber != null
+                && (seriesNumber.isNaN() || seriesNumber < 0 || seriesNumber > MAX_SERIES_NUMBER)) {
+            throw new BookValidationException("seriesNumber must be between 0 and " + MAX_SERIES_NUMBER);
+        }
 
         List<String> subjects = book.getSubjects();
         if (subjects != null) {

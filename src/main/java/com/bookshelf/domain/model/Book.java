@@ -18,6 +18,9 @@ public class Book {
     private Integer readingProgress;
     private String startedAt;
     private String finishedAt;
+    private BookFormat format;
+    private String series;
+    private Double seriesNumber;
     // Enrichment data
     private String publisher;
     private String publishDate;
@@ -84,6 +87,15 @@ public class Book {
     public String getFinishedAt() { return finishedAt; }
     public void setFinishedAt(String finishedAt) { this.finishedAt = finishedAt; }
 
+    public BookFormat getFormat() { return format; }
+    public void setFormat(BookFormat format) { this.format = format; }
+
+    public String getSeries() { return series; }
+    public void setSeries(String series) { this.series = series; }
+
+    public Double getSeriesNumber() { return seriesNumber; }
+    public void setSeriesNumber(Double seriesNumber) { this.seriesNumber = seriesNumber; }
+
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 
@@ -128,6 +140,9 @@ public class Book {
         public Builder readingProgress(Integer readingProgress) { book.setReadingProgress(readingProgress); return this; }
         public Builder startedAt(String startedAt) { book.setStartedAt(startedAt); return this; }
         public Builder finishedAt(String finishedAt) { book.setFinishedAt(finishedAt); return this; }
+        public Builder format(BookFormat format) { book.setFormat(format); return this; }
+        public Builder series(String series) { book.setSeries(series); return this; }
+        public Builder seriesNumber(Double seriesNumber) { book.setSeriesNumber(seriesNumber); return this; }
         public Builder createdAt(Instant createdAt) { book.setCreatedAt(createdAt); return this; }
         public Builder updatedAt(Instant updatedAt) { book.setUpdatedAt(updatedAt); return this; }
 

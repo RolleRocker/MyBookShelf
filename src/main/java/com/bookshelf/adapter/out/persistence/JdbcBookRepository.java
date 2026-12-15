@@ -154,8 +154,9 @@ public class JdbcBookRepository implements BookRepository {
         String sql = """
                 INSERT INTO books (id, title, author, genre, rating, isbn, publisher, publish_date,
                     page_count, subjects, read_status, cover_data, cover_url, reading_progress,
-                    review, started_at, finished_at, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    review, started_at, finished_at, created_at, updated_at,
+                    format, series, series_number)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -178,6 +179,7 @@ public class JdbcBookRepository implements BookRepository {
             setNullableDate(stmt, 17, book.getFinishedAt());
             stmt.setTimestamp(18, Timestamp.from(book.getCreatedAt()));
             stmt.setTimestamp(19, Timestamp.from(book.getUpdatedAt()));
+            setFormatAndSeries(stmt, 20, book);
             stmt.executeUpdate();
             return book;
         } catch (SQLException e) {
@@ -191,7 +193,8 @@ public class JdbcBookRepository implements BookRepository {
                 UPDATE books SET title = ?, author = ?, genre = ?, rating = ?, isbn = ?,
                     publisher = ?, publish_date = ?, page_count = ?, subjects = ?,
                     read_status = ?, cover_data = ?, cover_url = ?, reading_progress = ?,
-                    review = ?, started_at = ?, finished_at = ?, updated_at = ?
+                    review = ?, started_at = ?, finished_at = ?, updated_at = ?,
+                    format = ?, series = ?, series_number = ?
                 WHERE id = ?
                 """;
         try (Connection conn = dataSource.getConnection();
@@ -213,7 +216,8 @@ public class JdbcBookRepository implements BookRepository {
             setNullableDate(stmt, 15, book.getStartedAt());
             setNullableDate(stmt, 16, book.getFinishedAt());
             stmt.setTimestamp(17, Timestamp.from(book.getUpdatedAt()));
-            stmt.setObject(18, id);
+            setFormatAndSeries(stmt, 18, book);
+            stmt.setObject(21, id);
             int rows = stmt.executeUpdate();
             return rows > 0 ? Optional.of(book) : Optional.empty();
         } catch (SQLException e) {
@@ -276,6 +280,17 @@ public class JdbcBookRepository implements BookRepository {
             stmt.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException("Failed to update book from Open Library", e);
+        }
+    }
+
+    /** Binds format, series and series_number at index, index+1, index+2. */
+    private void setFormatAndSeries(PreparedStatement stmt, int index, Book book) throws SQLException {
+        stmt.setString(index, book.getFormat() != null ? book.getFormat().name() : null);
+        stmt.setString(index + 1, book.getSeries());
+        if (book.getSeriesNumber() != null) {
+            stmt.setObject(index + 2, java.math.BigDecimal.valueOf(book.getSeriesNumber()));
+        } else {
+            stmt.setNull(index + 2, Types.NUMERIC);
         }
     }
 
