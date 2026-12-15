@@ -93,12 +93,14 @@ public class App {
         );
         SeriesController seriesController = new SeriesController(seriesService);
         SeriesBookCoverService seriesBookCoverService = new SeriesBookCoverService(seriesBookRepository, openLibraryClient);
-        SeriesBookController seriesBookController = new SeriesBookController(new SeriesBookService(
-            repository, seriesBookRepository, seriesService, seriesBookCoverService, Clock.systemDefaultZone()));
+        SeriesBookService seriesBookService = new SeriesBookService(
+            repository, seriesBookRepository, seriesService, seriesBookCoverService, Clock.systemDefaultZone());
+        SeriesBookController seriesBookController = new SeriesBookController(seriesBookService);
         McpController mcpController = new McpController(
             repository,
             shelfRepository,
-            seriesService
+            seriesService,
+            seriesBookService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());

@@ -17,6 +17,8 @@ import com.bookshelf.adapter.out.persistence.InMemoryGoalRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryShelfRepository;
 import com.bookshelf.adapter.out.persistence.InMemorySeriesRepository;
 import com.bookshelf.domain.service.SeriesService;
+import com.bookshelf.domain.service.SeriesBookService;
+import com.bookshelf.adapter.out.persistence.InMemorySeriesBookRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryUserRepository;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
@@ -49,8 +51,11 @@ public class McpTest {
         BookController controller = new BookController(repository, new BookService(repository, null), shelfRepository);
         ShelfController shelfController = new ShelfController(shelfRepository, repository);
         seriesRepository = new InMemorySeriesRepository();
-        McpController mcpController = new McpController(repository, shelfRepository,
-                new SeriesService(repository, seriesRepository));
+        InMemorySeriesBookRepository seriesBookRepository = new InMemorySeriesBookRepository();
+        SeriesService seriesService = new SeriesService(repository, seriesRepository, seriesBookRepository);
+        SeriesBookService seriesBookService = new SeriesBookService(repository, seriesBookRepository, seriesService,
+                (id, url) -> { }, java.time.Clock.systemDefaultZone());
+        McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService);
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
@@ -197,7 +202,7 @@ public class McpTest {
 
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonArray tools = json.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(7, tools.size());
+        assertEquals(11, tools.size());
 
         // Verify all tool names are present
         var toolNames = new java.util.HashSet<String>();
@@ -214,6 +219,10 @@ public class McpTest {
         assertTrue(toolNames.contains("get_bookshelf_stats"));
         assertTrue(toolNames.contains("list_series"));
         assertTrue(toolNames.contains("update_series"));
+        assertTrue(toolNames.contains("list_purchase_suggestions"));
+        assertTrue(toolNames.contains("list_series_books"));
+        assertTrue(toolNames.contains("upsert_series_book"));
+        assertTrue(toolNames.contains("delete_series_book"));
     }
 
     @Test
@@ -561,5 +570,47 @@ public class McpTest {
         String bad = callText("update_series", "{\"name\":\"Cradle Bad\",\"checked_at\":\"yesterday\"}");
         assertFalse(bad.isBlank());
         assertTrue(callText("update_series", "{}").toLowerCase().contains("name"));
+    }
+
+    @Test
+    void t90_upsertThenSuggestionsAndListSeriesBooks() throws Exception {
+        addSeriesBook("Book One", "EBOOK", "Sug Series", 1);
+        String saved = callText("upsert_series_book",
+                "{\"series\":\"Sug Series\",\"number\":2,\"title\":\"Book Two\",\"release_date\":\"2020-01-02\"}");
+        assertTrue(saved.contains("#2 Book Two"), saved);
+        assertFalse(saved.contains("2.0"), saved);
+        callText("upsert_series_book", "{\"series\":\"Sug Series\",\"number\":2.5,\"title\":\"Novella\"}");
+        callText("upsert_series_book", "{\"series\":\"Sug Series\",\"number\":1,\"title\":\"Book One\"}");
+        String sug = callText("list_purchase_suggestions", "{\"series\":\"sug series\"}");
+        assertTrue(sug.startsWith("Sug Series ("), sug);
+        assertTrue(sug.contains("  #2 Book Two — out 2020-01-02"), sug);
+        assertTrue(sug.contains("#2.5 Novella"), sug);
+        assertFalse(sug.contains("#1 "), sug);
+        String all = callText("list_series_books", "{\"series\":\"Sug Series\"}");
+        assertTrue(all.contains("#1 Book One") && all.contains("[owned]"), all);
+        assertTrue(all.contains("#2 Book Two — 2020-01-02"), all);
+    }
+
+    @Test
+    void t91_deleteSeriesBook() throws Exception {
+        addSeriesBook("Book One", "EBOOK", "Del Series", 1);
+        callText("upsert_series_book", "{\"series\":\"Del Series\",\"number\":3,\"title\":\"Three\"}");
+        assertEquals("Deleted #3 from Del Series.", callText("delete_series_book", "{\"series\":\"Del Series\",\"number\":3}"));
+        assertEquals("Not found.", callText("delete_series_book", "{\"series\":\"Del Series\",\"number\":3}"));
+        assertFalse(callText("list_series_books", "{\"series\":\"Del Series\"}").contains("Three"));
+        assertEquals("No purchase suggestions.", callText("list_purchase_suggestions", "{\"series\":\"Del Series\"}"));
+    }
+
+    @Test
+    void t92_seriesBookErrorsAreToolText() throws Exception {
+        addSeriesBook("Book One", "EBOOK", "Err Series", 1);
+        String bad = callText("upsert_series_book",
+                "{\"series\":\"Err Series\",\"number\":2,\"url\":\"http://x.example\"}");
+        assertTrue(bad.contains("https://"), bad);
+        String missing = callText("upsert_series_book", "{\"series\":\"No Such Series\",\"number\":2}");
+        assertTrue(missing.toLowerCase().contains("not found"), missing);
+        assertTrue(callText("list_series_books", "{\"series\":\"No Such Series\"}").toLowerCase().contains("not found"));
+        assertEquals("Please provide the series name and book number.", callText("upsert_series_book", "{\"series\":\"Err Series\"}"));
+        assertEquals("Please provide the series name and book number.", callText("delete_series_book", "{\"number\":\"x\",\"series\":\"a\"}"));
     }
 }

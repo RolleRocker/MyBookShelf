@@ -5,6 +5,9 @@ import com.bookshelf.domain.exception.SeriesNotFoundException;
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.SeriesOverview;
+import com.bookshelf.domain.model.SeriesBookView;
+import com.bookshelf.domain.model.SuggestionGroup;
+import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.model.Shelf;
@@ -24,9 +27,11 @@ public class McpToolHandler {
     private final BookRepository bookRepository;
     private final ShelfRepository shelfRepository;
     private final SeriesService seriesService;
+    private final SeriesBookService seriesBookService;
 
     public McpToolHandler(BookRepository bookRepository, ShelfRepository shelfRepository,
-                          SeriesService seriesService) {
+                          SeriesService seriesService, SeriesBookService seriesBookService) {
+        this.seriesBookService = seriesBookService;
         this.bookRepository = bookRepository;
         this.shelfRepository = shelfRepository;
         this.seriesService = seriesService;
@@ -257,6 +262,112 @@ public class McpToolHandler {
         }
     }
 
+    private static final String NO_SUGGESTIONS = "Purchase suggestions are not available.";
+    private static final String NAME_AND_NUMBER = "Please provide the series name and book number.";
+
+    public String listPurchaseSuggestions(JsonObject args) {
+        if (seriesBookService == null) return NO_SUGGESTIONS;
+        String status = optString(args, "status");
+        String series = optString(args, "series");
+        List<SuggestionGroup> groups;
+        try {
+            groups = seriesBookService.suggestions(status, series);
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+        if (groups.isEmpty()) return "No purchase suggestions.";
+        StringBuilder sb = new StringBuilder();
+        for (SuggestionGroup g : groups) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(g.series).append(" (").append(g.statusText).append(")\n");
+            for (SeriesBookView v : g.books) {
+                sb.append("  #").append(formatNumber(v.number)).append(' ').append(valueOrUnknown(v.title))
+                        .append(" — ").append(v.upcoming ? "upcoming " : "out ").append(releaseText(v)).append("\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    public String listSeriesBooks(JsonObject args) {
+        if (seriesBookService == null) return NO_SUGGESTIONS;
+        String series = optString(args, "series");
+        if (series == null) return "Please provide the series name.";
+        try {
+            List<SeriesBookView> books = seriesBookService.listForSeries(series);
+            if (books.isEmpty()) return "No known books for " + series + ".";
+            StringBuilder sb = new StringBuilder();
+            for (SeriesBookView v : books) sb.append(formatSeriesBook(v)).append("\n");
+            return sb.toString().trim();
+        } catch (SeriesNotFoundException e) {
+            return notFoundText(e, series);
+        }
+    }
+
+    public String upsertSeriesBook(JsonObject args) {
+        if (seriesBookService == null) return NO_SUGGESTIONS;
+        String series = optString(args, "series");
+        Double number = optNumber(args, "number");
+        if (series == null || number == null) return NAME_AND_NUMBER;
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("number", number);
+        copyField(args, fields, "title", "title");
+        copyField(args, fields, "release_date", "releaseDate");
+        copyField(args, fields, "release_note", "releaseNote");
+        copyField(args, fields, "url", "url");
+        copyField(args, fields, "cover_url", "coverUrl");
+        try {
+            return formatSeriesBook(seriesBookService.upsert(series, fields));
+        } catch (SeriesNotFoundException e) {
+            return notFoundText(e, series);
+        } catch (BookValidationException e) {
+            return e.getMessage();
+        }
+    }
+
+    public String deleteSeriesBook(JsonObject args) {
+        if (seriesBookService == null) return NO_SUGGESTIONS;
+        String series = optString(args, "series");
+        Double number = optNumber(args, "number");
+        if (series == null || number == null) return NAME_AND_NUMBER;
+        return seriesBookService.deleteByNumber(series, number)
+                ? "Deleted #" + formatNumber(number) + " from " + series + "."
+                : "Not found.";
+    }
+
+    private String optString(JsonObject args, String key) {
+        if (!args.has(key) || args.get(key).isJsonNull()) return null;
+        String v = args.get(key).getAsString().trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    private Double optNumber(JsonObject args, String key) {
+        if (!args.has(key) || args.get(key).isJsonNull()) return null;
+        try {
+            return args.get(key).getAsDouble();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private String notFoundText(SeriesNotFoundException e, String name) {
+        String m = e.getMessage();
+        return m != null && m.toLowerCase(Locale.ROOT).contains("not found") ? m : "Series not found: " + name;
+    }
+
+    private String formatNumber(double n) {
+        return n == Math.floor(n) ? String.valueOf((long) n) : String.valueOf(n);
+    }
+
+    private String releaseText(SeriesBookView v) {
+        if (v.releaseDate != null) return v.releaseDate;
+        return v.releaseNote != null ? v.releaseNote : "date unknown";
+    }
+
+    private String formatSeriesBook(SeriesBookView v) {
+        String when = v.releaseDate != null ? v.releaseDate : (v.releaseNote != null ? v.releaseNote : "date unknown");
+        return "#" + formatNumber(v.number) + " " + valueOrUnknown(v.title) + " — " + when + (v.owned ? " [owned]" : "");
+    }
+
     private void copyField(JsonObject args, Map<String, Object> fields, String argKey, String fieldKey) {
         if (!args.has(argKey)) return;
         fields.put(fieldKey, args.get(argKey).isJsonNull() ? null : args.get(argKey).getAsString());
@@ -295,6 +406,18 @@ public class McpToolHandler {
         tools.add(toolDef("update_series",
                 "Update a series' latest released / upcoming info. Only given fields change; null clears a field",
                 updateSeriesSchema()));
+        tools.add(toolDef("list_purchase_suggestions",
+                "List known series books you do not own yet (out now or upcoming), grouped by series",
+                suggestionsSchema()));
+        tools.add(toolDef("list_series_books",
+                "List all known books of a series, marking the ones you own",
+                seriesOnlySchema()));
+        tools.add(toolDef("upsert_series_book",
+                "Add or update a known book of a series by number. Only given fields change; null clears a field",
+                upsertSeriesBookSchema()));
+        tools.add(toolDef("delete_series_book",
+                "Delete a known book of a series by number",
+                deleteSeriesBookSchema()));
         return tools;
     }
 
@@ -435,6 +558,73 @@ public class McpToolHandler {
         schema.add("properties", props);
         JsonArray required = new JsonArray();
         required.add("name");
+        schema.add("required", required);
+        return schema;
+    }
+
+    private JsonObject numberProp(String description) {
+        JsonObject prop = new JsonObject();
+        prop.addProperty("type", "number");
+        prop.addProperty("description", description);
+        return prop;
+    }
+
+    private JsonObject suggestionsSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        JsonObject status = stringProp("Only books that are out or upcoming (optional)");
+        JsonArray values = new JsonArray();
+        values.add("out");
+        values.add("upcoming");
+        status.add("enum", values);
+        props.add("status", status);
+        props.add("series", stringProp("Only this series (optional)"));
+        schema.add("properties", props);
+        return schema;
+    }
+
+    private JsonObject seriesOnlySchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        props.add("series", stringProp("Series name"));
+        schema.add("properties", props);
+        JsonArray required = new JsonArray();
+        required.add("series");
+        schema.add("required", required);
+        return schema;
+    }
+
+    private JsonObject upsertSeriesBookSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        props.add("series", stringProp("Series name (must be a series on the shelf)"));
+        props.add("number", numberProp("Book number in the series, e.g. 3 or 2.5"));
+        props.add("title", stringProp("Book title (null clears)"));
+        props.add("release_date", stringProp("Release date, YYYY-MM-DD (null clears)"));
+        props.add("release_note", stringProp("Release note, free text, e.g. 'spring 2027' (null clears)"));
+        props.add("url", stringProp("Link to the book, https only (null clears)"));
+        props.add("cover_url", stringProp("Cover image URL, http or https (null clears)"));
+        schema.add("properties", props);
+        JsonArray required = new JsonArray();
+        required.add("series");
+        required.add("number");
+        schema.add("required", required);
+        return schema;
+    }
+
+    private JsonObject deleteSeriesBookSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        props.add("series", stringProp("Series name"));
+        props.add("number", numberProp("Book number in the series"));
+        schema.add("properties", props);
+        JsonArray required = new JsonArray();
+        required.add("series");
+        required.add("number");
         schema.add("required", required);
         return schema;
     }
