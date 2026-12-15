@@ -274,6 +274,8 @@ public class BookController {
             book.setStartedAt(getStringField(json, "startedAt"));
             book.setFinishedAt(getStringField(json, "finishedAt"));
             book.setPurchasedAt(getStringField(json, "purchasedAt"));
+            // Downloaded in the background by enrichment, only from allowlisted image hosts
+            book.setCoverUrl(getStringField(json, "coverUrl"));
             book.setFormat(parseFormat(json));
             book.setSeries(getStringField(json, "series"));
             book.setSeriesNumber(safeGetDouble(json, "seriesNumber"));

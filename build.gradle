@@ -39,6 +39,8 @@ test {
     useJUnitPlatform {
         excludeTags 'integration'
     }
+    // Frontend tests read static/ (FrontendUiTest, FrontendSortTest, ...): re-run them when it changes
+    inputs.dir('static').withPathSensitivity(PathSensitivity.RELATIVE)
     testLogging {
         exceptionFormat = 'full'
         events 'passed', 'skipped', 'failed'
