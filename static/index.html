@@ -723,7 +723,7 @@
                     </div>
                     <div class="form-group">
                         <label for="series-book-note">Note</label>
-                        <input type="text" id="series-book-note" maxlength="500" autocomplete="off" />
+                        <input type="text" id="series-book-note" maxlength="200" autocomplete="off" />
                     </div>
                     <div class="form-group">
                         <label for="series-book-url">Store link</label>
@@ -731,7 +731,8 @@
                     </div>
                     <div class="form-group">
                         <label for="series-book-cover">Cover URL</label>
-                        <input type="url" id="series-book-cover" maxlength="2048" autocomplete="off" />
+                        <input type="url" id="series-book-cover" maxlength="2048" autocomplete="off" placeholder="https, e.g. Audible (m.media-amazon.com)" />
+                        <small>https, from Audible (m.media-amazon.com), Open Library, Google Books or archive.org</small>
                     </div>
                     <div class="form-actions">
                         <button type="button" class="btn-cancel" id="series-book-delete" hidden>Delete</button>

@@ -131,7 +131,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `GET` | `/series` | Series overview (`?status=active`) | `200` |
 | `GET` | `/series?name=` | One series overview | `200` |
 | `PUT` | `/series?name=` | Set latestReleased/upcoming/notes/checkedAt for a series | `200` |
-| `GET` | `/suggestions` | Purchase suggestions: known unowned books of series you read (`?status=out\|upcoming`) | `200` |
+| `GET` | `/suggestions` | Purchase suggestions: known unowned books of series you read (`?status=out\|upcoming`, `?series=`) | `200` |
 | `GET` | `/series/books?name=` | Known books of one series, with `owned` flag | `200` |
 | `PUT` | `/series/books?name=` | Add/update a known book by `number` (`title, releaseDate, releaseNote, url, coverUrl`) | `200` |
 | `DELETE` | `/series-books/{id}` | Remove a known book | `204` |

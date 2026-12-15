@@ -342,7 +342,8 @@ public class OpenLibraryClient implements BookMetadataFetcher {
         return metadata;
     }
 
-    private boolean isAllowedImageUrl(String imageUrl) {
+    /** Shared by the cover download and by SeriesBookCoverService.accepts. */
+    static boolean isAllowedImageUrl(String imageUrl) {
         try {
             URI uri = URI.create(imageUrl);
             String scheme = uri.getScheme();

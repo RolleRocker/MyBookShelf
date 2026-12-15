@@ -168,12 +168,16 @@ public class App {
             new Thread(() -> {
                 try {
                     openLibraryService.shutdown();
-                    seriesBookCoverService.shutdown();
                 } catch (Exception e) {
                     logger.error("Shutdown error: {}", e.getMessage());
                 }
                 try {
                     server.stop();
+                } catch (Exception e) {
+                    logger.error("Shutdown error: {}", e.getMessage());
+                }
+                try {
+                    seriesBookCoverService.shutdown();
                 } catch (Exception e) {
                     logger.error("Shutdown error: {}", e.getMessage());
                 }

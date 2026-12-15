@@ -2854,7 +2854,16 @@ function renderSeriesPanel() {
     const checked = s.checkedAt ? { cls: "series-checked", text: "checked " + s.checkedAt } : null;
     tr.appendChild(seriesCell(s.latestReleased || "\u2014", checked));
     tr.appendChild(seriesCell(s.upcoming || "\u2014", checked));
-    tr.appendChild(seriesCell(toBuyCounts ? String(toBuyCounts.get(normalizeSeries(s.name)) || 0) : "\u2014"));
+    const buyTd = seriesCell(toBuyCounts ? String(toBuyCounts.get(normalizeSeries(s.name)) || 0) : "\u2014");
+    const addBook = document.createElement("button");
+    addBook.type = "button";
+    addBook.className = "series-edit-btn";
+    addBook.textContent = "+";
+    addBook.title = "Add a book to buy";
+    addBook.setAttribute("aria-label", "Add book to " + s.name);
+    addBook.addEventListener("click", () => openSeriesBookDialog(s.name, null));
+    buyTd.appendChild(addBook);
+    tr.appendChild(buyTd);
     const actTd = document.createElement("td");
     const edit = document.createElement("button");
     edit.type = "button";
@@ -3131,8 +3140,9 @@ function openSeriesBookDialog(series, b) {
   set("series-book-date", b?.releaseDate);
   set("series-book-note", b?.releaseNote);
   set("series-book-url", b?.url);
-  set("series-book-cover", "");
+  set("series-book-cover", b?.coverUrl);
   seriesBookInitial = {
+    coverUrl: b?.coverUrl || null,
     title: b?.title || null,
     releaseDate: b?.releaseDate || null,
     releaseNote: b?.releaseNote || null,
@@ -3171,12 +3181,16 @@ async function submitSeriesBook(e) {
     if (seriesBookEditing.book ? form[key] !== seriesBookInitial[key] : form[key] !== null) body[key] = form[key];
   }
   const cover = val("series-book-cover");
-  if (cover) body.coverUrl = cover;
+  // An edit sends the cover URL when it changed (null clears); a new book only when filled.
+  if (seriesBookEditing.book ? cover !== seriesBookInitial.coverUrl : cover) body.coverUrl = cover;
   try {
-    await apiPut("/series/books?name=" + encodeURIComponent(seriesBookEditing.series), body);
+    const saved = await apiPut("/series/books?name=" + encodeURIComponent(seriesBookEditing.series), body);
     closeSeriesBookDialog();
-    showToast("Book saved");
+    showToast(saved && saved.owned
+      ? "Book saved (you already own it, so it is not shown here)"
+      : "Book saved");
     await loadSuggestions();
+    if (!document.getElementById("series-panel").hidden) await loadSeries();
   } catch (err) {
     showToast(err.message || "Failed to save book", "error");
   }
@@ -3185,11 +3199,13 @@ async function submitSeriesBook(e) {
 async function deleteSeriesBook() {
   const b = seriesBookEditing?.book;
   if (!b) return;
+  if (!confirm(`Delete book ${b.number} from ${seriesBookEditing.series}?`)) return;
   try {
     await apiDelete("/series-books/" + b.id);
     closeSeriesBookDialog();
     showToast("Book deleted");
     await loadSuggestions();
+    if (!document.getElementById("series-panel").hidden) await loadSeries();
   } catch (err) {
     showToast(err.message || "Failed to delete book", "error");
   }

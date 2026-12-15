@@ -11,6 +11,7 @@ public class SeriesBookView {
     public String releaseDate;
     public String releaseNote;
     public String url;
+    public String coverUrl;
     public boolean hasCover;
     public boolean upcoming;
     public boolean owned;

@@ -54,7 +54,10 @@ public class McpTest {
         InMemorySeriesBookRepository seriesBookRepository = new InMemorySeriesBookRepository();
         SeriesService seriesService = new SeriesService(repository, seriesRepository, seriesBookRepository);
         SeriesBookService seriesBookService = new SeriesBookService(repository, seriesBookRepository, seriesService,
-                (id, url) -> { }, java.time.Clock.systemDefaultZone());
+                new com.bookshelf.domain.port.out.SeriesBookCoverLoader() {
+                    @Override public boolean accepts(String url) { return true; }
+                    @Override public void loadCoverAsync(java.util.UUID id, String url) { }
+                }, java.time.Clock.systemDefaultZone());
         McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService);
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");

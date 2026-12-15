@@ -42,6 +42,15 @@ class SeriesBookCoverServiceTest {
     }
 
     @Test
+    void acceptsOnlyHttpsAllowlistedHosts() {
+        assertTrue(service.accepts("https://m.media-amazon.com/images/I/x.jpg"));
+        assertTrue(service.accepts("https://covers.openlibrary.org/b/id/1-L.jpg"));
+        assertFalse(service.accepts("https://example.com/c.jpg"));
+        assertFalse(service.accepts("http://covers.openlibrary.org/b/id/1-L.jpg"));
+        assertFalse(service.accepts("not a url"));
+    }
+
+    @Test
     void storesRealCover() {
         served = new byte[2048];
         service.loadCoverAsync(row.getId(), URL);

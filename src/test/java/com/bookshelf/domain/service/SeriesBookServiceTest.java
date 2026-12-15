@@ -26,19 +26,71 @@ import org.junit.jupiter.api.Test;
 
 class SeriesBookServiceTest {
 
-    private InMemoryBookRepository books;
+    private CountingBooks books;
     private InMemorySeriesBookRepository repo;
     private SeriesBookService service;
     private final List<Object[]> loads = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
-        books = new InMemoryBookRepository();
+        books = new CountingBooks();
         repo = new InMemorySeriesBookRepository();
         SeriesService series = new SeriesService(books, new InMemorySeriesRepository(), repo);
-        SeriesBookCoverLoader loader = (id, url) -> loads.add(new Object[] {id, url});
+        SeriesBookCoverLoader loader = new SeriesBookCoverLoader() {
+            @Override public boolean accepts(String url) { return !url.contains("bad.test"); }
+            @Override public void loadCoverAsync(UUID id, String url) { loads.add(new Object[] {id, url}); }
+        };
         Clock clock = Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneOffset.UTC);
         service = new SeriesBookService(books, repo, series, loader, clock);
+    }
+
+    /** Counts findAll calls: each one loads every cover in production. */
+    static class CountingBooks extends InMemoryBookRepository {
+        int findAllCalls;
+        @Override public List<Book> findAll() { findAllCalls++; return super.findAll(); }
+    }
+
+    @Test
+    void suggestionsUpsertAndListLoadTheLibraryOnce() {
+        for (String s : new String[] {"A", "B", "C", "D"}) {
+            own(s, 1.0);
+            service.upsert(s, f("number", 2, "title", "x"));
+        }
+        books.findAllCalls = 0;
+        assertEquals(4, service.suggestions(null, null).size());
+        assertEquals(1, books.findAllCalls);
+        books.findAllCalls = 0;
+        service.upsert("B", f("number", 3, "title", "y"));
+        assertEquals(1, books.findAllCalls);
+        books.findAllCalls = 0;
+        service.listForSeries("B");
+        assertEquals(1, books.findAllCalls);
+    }
+
+    @Test
+    void upsertReportsOwnedNumber() {
+        own("Cradle", 1.0);
+        assertTrue(service.upsert("Cradle", f("number", 1, "title", "A")).owned);
+        assertFalse(service.upsert("Cradle", f("number", 2, "title", "B")).owned);
+    }
+
+    @Test
+    void rejectsCoverUrlOnDisallowedHostOrHttp() {
+        own("Cradle", 1.0);
+        assertThrows(BookValidationException.class,
+                () -> service.upsert("Cradle", f("number", 5, "coverUrl", "https://bad.test/a.jpg")));
+        assertThrows(BookValidationException.class,
+                () -> service.upsert("Cradle", f("number", 5, "coverUrl", "http://x/a.jpg")));
+        assertTrue(repo.findAll().isEmpty());
+    }
+
+    @Test
+    void sameCoverUrlRetriesLoadWhileThereIsNoCover() {
+        own("Cradle", 1.0);
+        service.upsert("Cradle", f("number", 5, "coverUrl", "https://x/a.jpg"));
+        SeriesBookView v = service.upsert("Cradle", f("number", 5, "coverUrl", "https://x/a.jpg"));
+        assertEquals(2, loads.size());
+        assertEquals("https://x/a.jpg", v.coverUrl);
     }
 
     private Book own(String series, Double number) {
@@ -125,7 +177,7 @@ class SeriesBookServiceTest {
         assertEquals("https://x/a.jpg", loads.get(0)[1]);
         repo.saveCover(v.id, new byte[] {1});
         service.upsert("Cradle", f("number", 5, "coverUrl", "https://x/a.jpg"));
-        assertEquals(1, loads.size());
+        assertEquals(1, loads.size()); // has a cover now: no retry
         assertTrue(repo.findCover(v.id).isPresent());
         service.upsert("Cradle", f("number", 5, "coverUrl", "https://x/b.jpg"));
         assertEquals(2, loads.size());

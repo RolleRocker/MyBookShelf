@@ -55,7 +55,9 @@ public class SeriesBookService {
             throw new IllegalArgumentException("status must be out or upcoming");
         }
         String filterKey = seriesFilter == null || seriesFilter.isBlank() ? null : Series.key(seriesFilter);
-        Map<String, List<Book>> library = libraryByKey();
+        List<Book> all = books.findAll();
+        Map<String, List<Book>> library = libraryByKey(all);
+        Map<String, SeriesOverview> overviews = series.overviewsByKey(all);
         Map<String, List<SeriesBook>> known = new LinkedHashMap<>();
         for (SeriesBook b : repo.findAll()) known.computeIfAbsent(b.seriesKey(), k -> new ArrayList<>()).add(b);
 
@@ -72,7 +74,7 @@ public class SeriesBookService {
             }
             if (views.isEmpty()) continue;
             SuggestionGroup g = new SuggestionGroup();
-            Optional<SeriesOverview> overview = series.find(owned.get(0).getSeries());
+            Optional<SeriesOverview> overview = Optional.ofNullable(overviews.get(e.getKey()));
             g.series = overview.map(o -> o.name).orElse(owned.get(0).getSeries().trim());
             g.statusText = overview.map(o -> o.statusText).orElse("");
             g.author = commonAuthor(owned);
@@ -89,8 +91,9 @@ public class SeriesBookService {
     }
 
     public List<SeriesBookView> listForSeries(String name) {
-        SeriesOverview overview = series.find(name).orElseThrow(() -> new SeriesNotFoundException(String.valueOf(name)));
-        List<Book> owned = libraryByKey().get(Series.key(name));
+        List<Book> all = books.findAll();
+        SeriesOverview overview = overviewOf(all, name);
+        List<Book> owned = libraryByKey(all).get(Series.key(name));
         return repo.findBySeries(overview.name).stream()
                 .sorted(Comparator.comparingDouble(SeriesBook::getNumber))
                 .map(b -> view(b, owned != null && isOwned(owned, b.getNumber())))
@@ -100,8 +103,9 @@ public class SeriesBookService {
     // ---- writes ----
 
     public SeriesBookView upsert(String seriesName, Map<String, Object> fields) {
-        SeriesOverview overview = series.find(seriesName)
-                .orElseThrow(() -> new SeriesNotFoundException(String.valueOf(seriesName)));
+        List<Book> all = books.findAll();
+        SeriesOverview overview = overviewOf(all, seriesName);
+        List<Book> ownedBooks = libraryByKey(all).get(Series.key(seriesName));
 
         // Validate everything before changing anything.
         double number = number(fields.get("number"));
@@ -118,9 +122,12 @@ public class SeriesBookService {
         }
         if (fields.containsKey("coverUrl")) {
             coverUrl = text(fields, "coverUrl", MAX_URL_LENGTH);
-            if (coverUrl != null && !coverUrl.regionMatches(true, 0, "https://", 0, 8)
-                    && !coverUrl.regionMatches(true, 0, "http://", 0, 7)) {
-                throw new BookValidationException("coverUrl must start with http:// or https://");
+            if (coverUrl != null && !coverUrl.regionMatches(true, 0, "https://", 0, 8)) {
+                throw new BookValidationException("coverUrl must start with https://");
+            }
+            if (coverUrl != null && covers != null && !covers.accepts(coverUrl)) {
+                throw new BookValidationException("coverUrl host is not allowed; use covers.openlibrary.org, "
+                        + "books.google.com, archive.org or m.media-amazon.com");
             }
         }
 
@@ -139,13 +146,15 @@ public class SeriesBookService {
         if (fields.containsKey("releaseDate")) row.setReleaseDate(date);
         if (fields.containsKey("url")) row.setUrl(url);
         boolean coverChanged = fields.containsKey("coverUrl") && !Objects.equals(oldCoverUrl, coverUrl);
+        // Same URL sent again while there is still no cover: try the download again.
+        boolean retry = fields.containsKey("coverUrl") && !coverChanged && coverUrl != null && !row.isHasCover();
         if (coverChanged) row.setCoverUrl(coverUrl);
         SeriesBook saved = repo.save(row);
-        if (coverChanged) {
-            repo.saveCover(saved.getId(), null);
-            if (coverUrl != null && covers != null) covers.loadCoverAsync(saved.getId(), coverUrl);
+        if (coverChanged) repo.saveCover(saved.getId(), null);
+        if ((coverChanged || retry) && coverUrl != null && covers != null) {
+            covers.loadCoverAsync(saved.getId(), coverUrl);
         }
-        return view(repo.findById(saved.getId()).orElse(saved), false);
+        return view(repo.findById(saved.getId()).orElse(saved), ownedBooks != null && isOwned(ownedBooks, number));
     }
 
     public boolean delete(UUID id) {
@@ -165,9 +174,16 @@ public class SeriesBookService {
 
     // ---- helpers ----
 
-    private Map<String, List<Book>> libraryByKey() {
+    private SeriesOverview overviewOf(List<Book> all, String name) {
+        if (name == null || name.isBlank()) throw new SeriesNotFoundException(String.valueOf(name));
+        SeriesOverview o = series.overviewsByKey(all).get(Series.key(name));
+        if (o == null) throw new SeriesNotFoundException(name);
+        return o;
+    }
+
+    private static Map<String, List<Book>> libraryByKey(List<Book> all) {
         Map<String, List<Book>> groups = new LinkedHashMap<>();
-        for (Book b : books.findAll()) {
+        for (Book b : all) {
             if (b.getSeries() == null || b.getSeries().isBlank()) continue;
             groups.computeIfAbsent(Series.key(b.getSeries()), k -> new ArrayList<>()).add(b);
         }
@@ -190,6 +206,7 @@ public class SeriesBookService {
         v.releaseDate = b.getReleaseDate() == null ? null : b.getReleaseDate().toString();
         v.releaseNote = b.getReleaseNote();
         v.url = b.getUrl();
+        v.coverUrl = b.getCoverUrl();
         v.hasCover = b.isHasCover();
         v.upcoming = b.getReleaseDate() != null
                 ? b.getReleaseDate().isAfter(LocalDate.now(clock))
@@ -212,6 +229,7 @@ public class SeriesBookService {
         return best;
     }
 
+    /** Relies on findAll loading cover data (coverData is transient and set by the repositories). */
     private static UUID coverBook(List<Book> owned) {
         return owned.stream()
                 .filter(b -> b.getSeriesNumber() != null && b.getCoverData() != null && b.getCoverData().length > 0)

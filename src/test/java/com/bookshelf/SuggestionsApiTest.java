@@ -68,7 +68,11 @@ public class SuggestionsApiTest {
         SeriesService seriesService = new SeriesService(repository, seriesRepository, seriesBookRepository);
         App.addSeriesRoutes(router, new SeriesController(seriesService));
         App.addSeriesBookRoutes(router, new SeriesBookController(new SeriesBookService(
-            repository, seriesBookRepository, seriesService, null, Clock.systemDefaultZone())));
+            repository, seriesBookRepository, seriesService,
+            new com.bookshelf.domain.port.out.SeriesBookCoverLoader() {
+                @Override public boolean accepts(String url) { return url.startsWith("https://m.media-amazon.com/"); }
+                @Override public void loadCoverAsync(UUID id, String url) { }
+            }, Clock.systemDefaultZone())));
         server = new HttpServer(0, router, App.createAuthMiddleware(jwtUtil, null));
         server.start();
         port = server.getPort();
@@ -181,6 +185,9 @@ public class SuggestionsApiTest {
         book("Unsouled", "Cradle", 1);
         assertEquals(400, put("Cradle", "{\"title\":\"no number\"}").statusCode());
         assertEquals(400, put("Cradle", "{\"number\":2,\"url\":\"http://x.test\"}").statusCode());
+        assertEquals(400, put("Cradle", "{\"number\":2,\"coverUrl\":\"https://evil.test/c.jpg\"}").statusCode());
+        assertEquals(400, put("Cradle", "{\"number\":2,\"coverUrl\":\"http://m.media-amazon.com/c.jpg\"}").statusCode());
+        assertEquals(200, put("Cradle", "{\"number\":2,\"coverUrl\":\"https://m.media-amazon.com/c.jpg\"}").statusCode());
         assertEquals(400, put("Cradle", "not json").statusCode());
         assertEquals(400, call("PUT", "/series/books", "{\"number\":2}").statusCode());
         assertEquals(404, put("Nope", "{\"number\":2}").statusCode());

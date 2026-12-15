@@ -606,7 +606,7 @@ public class McpToolHandler {
         props.add("release_date", stringProp("Release date, YYYY-MM-DD (null clears)"));
         props.add("release_note", stringProp("Release note, free text, e.g. 'spring 2027' (null clears)"));
         props.add("url", stringProp("Link to the book, https only (null clears)"));
-        props.add("cover_url", stringProp("Cover image URL, http or https (null clears)"));
+        props.add("cover_url", stringProp("Cover image URL, https only, from Audible (m.media-amazon.com), Open Library (covers.openlibrary.org), Google Books (books.google.com) or archive.org (null clears)"));
         schema.add("properties", props);
         JsonArray required = new JsonArray();
         required.add("series");

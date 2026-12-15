@@ -30,6 +30,11 @@ public class SeriesBookCoverService implements SeriesBookCoverLoader {
     }
 
     @Override
+    public boolean accepts(String coverUrl) {
+        return coverUrl != null && OpenLibraryClient.isAllowedImageUrl(coverUrl);
+    }
+
+    @Override
     public void loadCoverAsync(UUID seriesBookId, String coverUrl) {
         executor.submit(() -> {
             try {
