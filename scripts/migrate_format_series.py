@@ -143,10 +143,14 @@ def main():
         print("books updated: %d, failed: %d" % (len(planned) - failed, failed))
 
     rows = parse_markdown(a.markdown)
-    seeded, unmatched = 0, []
+    seeded, unmatched, series_errors = 0, [], 0
     for name, latest, upcoming in rows:
         if a.apply:
             s, _ = call(a.base, "GET", "/series?name=" + urllib.parse.quote(name, safe=""))
+            if s not in (200, 404):
+                series_errors += 1
+                print("  GET series %r failed: %s" % (name, s))
+                continue
             found = s == 200
         else:
             found = name.strip().lower() in known
@@ -156,19 +160,24 @@ def main():
         body = {"checkedAt": CHECKED_AT}
         if latest:
             body["latestReleased"] = latest
-        if upcoming:
+        if upcoming and upcoming.lower() == "avslutad":
+            # finished series: a non-blank upcoming would count as active
+            body["notes"] = "Series finished"
+        elif upcoming:
             body["upcoming"] = upcoming
+        print("  series %r -> %s" % (name, json.dumps(body, ensure_ascii=False)))
         if a.apply:
             s, _ = call(a.base, "PUT", "/series?name=" + urllib.parse.quote(name, safe=""), body)
             if s != 200:
+                series_errors += 1
                 print("  PUT series %r failed: %s" % (name, s))
                 continue
         seeded += 1
-    print("markdown series rows: %d, %s: %d, unmatched: %d"
-          % (len(rows), "seeded" if a.apply else "predicted matched", seeded, len(unmatched)))
+    print("markdown series rows: %d, %s: %d, unmatched: %d, errors: %d"
+          % (len(rows), "seeded" if a.apply else "predicted matched", seeded, len(unmatched), series_errors))
     for n in unmatched:
         print("  unmatched: %s" % n)
-    if failed:
+    if failed or series_errors:
         sys.exit(1)
 
 
