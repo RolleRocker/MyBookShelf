@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **486 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **604 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -90,7 +90,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 590 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+590 of the 604 tests use in-memory repositories (no database needed); 14 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 

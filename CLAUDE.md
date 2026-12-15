@@ -73,4 +73,4 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 
 ## Testing
 
-JUnit 5 with `java.net.HttpClient`. Each test class starts the server on a random port (`new ServerSocket(0)`) with in-memory repositories (no DB required). `OpenLibraryTest` is live-network and excluded from the default run (`./gradlew integrationTest`). Frontend rules are enforced by static-scan tests: `FrontendAuthTest`, `FrontendUiTest`, `ContentSecurityPolicyTest`.
+JUnit 5 with `java.net.HttpClient`. Each test class starts the server on a random port (`new ServerSocket(0)`) with in-memory repositories (no DB required). `JdbcFormatSeriesTest` runs the real migrations and Jdbc repositories against a Testcontainers `postgres:16-alpine` container (`@Testcontainers(disabledWithoutDocker = true)`: skipped, not failed, without Docker). `OpenLibraryTest` is live-network and excluded from the default run (`./gradlew integrationTest`). Frontend rules are enforced by static-scan tests: `FrontendAuthTest`, `FrontendUiTest`, `ContentSecurityPolicyTest`.

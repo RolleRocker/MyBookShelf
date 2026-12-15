@@ -13,18 +13,19 @@ public class DatabaseConfig {
     private final HikariDataSource dataSource;
 
     public DatabaseConfig() {
-        String host = envOrDefault("DB_HOST", "localhost");
-        String port = envOrDefault("DB_PORT", "5432");
-        String dbName = envOrDefault("DB_NAME", "bookshelf");
-        String user = envOrDefault("DB_USER", "bookshelf");
-        String pass = envOrDefault("DB_PASS", "bookshelf");
-
-        HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(
-            "jdbc:postgresql://" + host + ":" + port + "/" + dbName
+        this(
+            "jdbc:postgresql://" + envOrDefault("DB_HOST", "localhost") + ":"
+                + envOrDefault("DB_PORT", "5432") + "/" + envOrDefault("DB_NAME", "bookshelf"),
+            envOrDefault("DB_USER", "bookshelf"),
+            envOrDefault("DB_PASS", "bookshelf")
         );
+    }
+
+    public DatabaseConfig(String jdbcUrl, String user, String password) {
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl(jdbcUrl);
         config.setUsername(user);
-        config.setPassword(pass);
+        config.setPassword(password);
         config.setMaximumPoolSize(10);
 
         this.dataSource = new HikariDataSource(config);
