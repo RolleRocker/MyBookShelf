@@ -2,6 +2,7 @@ package com.bookshelf.adapter.in.mcp;
 
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
+import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
 import com.google.gson.JsonArray;
@@ -23,7 +24,12 @@ public class McpController {
     private final McpToolHandler toolHandler;
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository) {
-        this.toolHandler = new McpToolHandler(bookRepository, shelfRepository);
+        this(bookRepository, shelfRepository, null);
+    }
+
+    public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
+                         SeriesService seriesService) {
+        this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService);
     }
 
     public HttpResponse handleMcp(HttpRequest request) {
@@ -108,6 +114,8 @@ public class McpController {
                 case "list_books" -> toolHandler.listBooks(args);
                 case "get_book_by_isbn" -> toolHandler.getBookByIsbn(args);
                 case "get_bookshelf_stats" -> toolHandler.getBookshelfStats(args);
+                case "list_series" -> toolHandler.listSeries(args);
+                case "update_series" -> toolHandler.updateSeries(args);
                 default -> {
                     isError = true;
                     yield "Unknown tool: " + toolName;

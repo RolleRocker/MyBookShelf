@@ -80,13 +80,15 @@ public class App {
             goalRepository,
             repository
         );
-        SeriesController seriesController = new SeriesController(new SeriesService(
+        SeriesService seriesService = new SeriesService(
             repository,
             new JdbcSeriesRepository(dbConfig.getDataSource())
-        ));
+        );
+        SeriesController seriesController = new SeriesController(seriesService);
         McpController mcpController = new McpController(
             repository,
-            shelfRepository
+            shelfRepository,
+            seriesService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());

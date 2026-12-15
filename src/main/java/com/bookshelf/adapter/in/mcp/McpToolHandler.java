@@ -1,6 +1,11 @@
 package com.bookshelf.adapter.in.mcp;
 
+import com.bookshelf.domain.exception.BookValidationException;
+import com.bookshelf.domain.exception.SeriesNotFoundException;
 import com.bookshelf.domain.model.Book;
+import com.bookshelf.domain.model.BookFormat;
+import com.bookshelf.domain.model.SeriesOverview;
+import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.model.Shelf;
 import com.bookshelf.domain.port.out.BookRepository;
@@ -8,7 +13,9 @@ import com.bookshelf.domain.port.out.ShelfRepository;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -16,10 +23,13 @@ public class McpToolHandler {
 
     private final BookRepository bookRepository;
     private final ShelfRepository shelfRepository;
+    private final SeriesService seriesService;
 
-    public McpToolHandler(BookRepository bookRepository, ShelfRepository shelfRepository) {
+    public McpToolHandler(BookRepository bookRepository, ShelfRepository shelfRepository,
+                          SeriesService seriesService) {
         this.bookRepository = bookRepository;
         this.shelfRepository = shelfRepository;
+        this.seriesService = seriesService;
     }
 
     public String checkBook(JsonObject args) {
@@ -91,6 +101,23 @@ public class McpToolHandler {
                 ? args.get("genre").getAsString().trim()
                 : null;
 
+        String formatStr = args.has("format") && !args.get("format").isJsonNull()
+                && !args.get("format").getAsString().isBlank()
+                ? args.get("format").getAsString().trim()
+                : null;
+        String series = args.has("series") && !args.get("series").isJsonNull()
+                && !args.get("series").getAsString().isBlank()
+                ? args.get("series").getAsString().trim()
+                : null;
+        BookFormat format = null;
+        if (formatStr != null) {
+            try {
+                format = BookFormat.valueOf(formatStr.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                return "format must be one of AUDIOBOOK, EBOOK, PRINT";
+            }
+        }
+
         List<Book> books;
         if (readStatusStr != null) {
             try {
@@ -114,8 +141,20 @@ public class McpToolHandler {
                     .toList();
         }
 
+        if (format != null) {
+            BookFormat wanted = format;
+            books = books.stream().filter(b -> b.getFormat() == wanted).toList();
+        }
+        if (series != null) {
+            books = books.stream()
+                    .filter(b -> b.getSeries() != null && b.getSeries().trim().equalsIgnoreCase(series))
+                    .toList();
+        }
+
         if (books.isEmpty()) {
             StringBuilder msg = new StringBuilder("No books found");
+            if (format != null) msg.append(" with format ").append(format.name());
+            if (series != null) msg.append(" in series \"").append(series).append("\"");
             if (readStatusStr != null) msg.append(" with status ").append(readStatusStr);
             if (genre != null) msg.append(" in genre \"").append(genre).append("\"");
             return msg.append(".").toString();
@@ -182,6 +221,54 @@ public class McpToolHandler {
         return sb.toString();
     }
 
+    public String listSeries(JsonObject args) {
+        if (seriesService == null) return "Series are not available.";
+        boolean activeOnly = args.has("active_only") && !args.get("active_only").isJsonNull()
+                && args.get("active_only").getAsBoolean();
+        List<SeriesOverview> all = seriesService.overview(activeOnly);
+        if (all.isEmpty()) {
+            return activeOnly ? "No active series." : "No series found.";
+        }
+        StringBuilder sb = new StringBuilder(all.size() + " series:\n");
+        for (SeriesOverview o : all) {
+            sb.append("- ").append(formatSeriesLine(o)).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    public String updateSeries(JsonObject args) {
+        if (seriesService == null) return "Series are not available.";
+        if (!args.has("name") || args.get("name").isJsonNull() || args.get("name").getAsString().isBlank()) {
+            return "Please provide the series name.";
+        }
+        String name = args.get("name").getAsString();
+        Map<String, Object> fields = new HashMap<>();
+        copyField(args, fields, "latest_released", "latestReleased");
+        copyField(args, fields, "upcoming", "upcoming");
+        copyField(args, fields, "checked_at", "checkedAt");
+        copyField(args, fields, "notes", "notes");
+        try {
+            return formatSeriesLine(seriesService.update(name, fields));
+        } catch (SeriesNotFoundException e) {
+            String m = e.getMessage();
+            return m != null && m.toLowerCase(Locale.ROOT).contains("not found") ? m : "Series not found: " + name;
+        } catch (BookValidationException e) {
+            return e.getMessage();
+        }
+    }
+
+    private void copyField(JsonObject args, Map<String, Object> fields, String argKey, String fieldKey) {
+        if (!args.has(argKey)) return;
+        fields.put(fieldKey, args.get(argKey).isJsonNull() ? null : args.get(argKey).getAsString());
+    }
+
+    private String formatSeriesLine(SeriesOverview o) {
+        return o.name + ": " + o.statusText
+                + " | latest: " + (o.latestReleased != null ? o.latestReleased : "—")
+                + " | upcoming: " + (o.upcoming != null ? o.upcoming : "—")
+                + " (checked " + (o.checkedAt != null ? o.checkedAt : "never") + ")";
+    }
+
     /**
      * Returns the JSON array of tool definitions for tools/list response.
      */
@@ -194,7 +281,7 @@ public class McpToolHandler {
                 "Full-text search across book titles and authors",
                 searchBooksSchema()));
         tools.add(toolDef("list_books",
-                "List books with optional read-status or genre filter",
+                "List books with optional read-status, genre, format or series filter",
                 listBooksSchema()));
         tools.add(toolDef("get_book_by_isbn",
                 "Look up a book by its ISBN",
@@ -202,6 +289,12 @@ public class McpToolHandler {
         tools.add(toolDef("get_bookshelf_stats",
                 "Get summary statistics: counts by read status and average rating",
                 emptySchema()));
+        tools.add(toolDef("list_series",
+                "List book series with reading status, latest released and upcoming books",
+                listSeriesSchema()));
+        tools.add(toolDef("update_series",
+                "Update a series' latest released / upcoming info. Only given fields change; null clears a field",
+                updateSeriesSchema()));
         return tools;
     }
 
@@ -298,7 +391,43 @@ public class McpToolHandler {
         statusProp.add("enum", enumValues);
         props.add("readStatus", statusProp);
         props.add("genre", stringProp("Filter by genre"));
+        JsonObject formatProp = stringProp("Filter by format (case-insensitive)");
+        JsonArray formats = new JsonArray();
+        formats.add("AUDIOBOOK");
+        formats.add("EBOOK");
+        formats.add("PRINT");
+        formatProp.add("enum", formats);
+        props.add("format", formatProp);
+        props.add("series", stringProp("Filter by series name (case-insensitive)"));
         schema.add("properties", props);
+        return schema;
+    }
+
+    private JsonObject listSeriesSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        JsonObject active = new JsonObject();
+        active.addProperty("type", "boolean");
+        active.addProperty("description", "Only series with news or unread books (default false: all series)");
+        props.add("active_only", active);
+        schema.add("properties", props);
+        return schema;
+    }
+
+    private JsonObject updateSeriesSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        JsonObject props = new JsonObject();
+        props.add("name", stringProp("Series name"));
+        props.add("latest_released", stringProp("Latest released book, free text (null clears)"));
+        props.add("upcoming", stringProp("Upcoming book, free text (null clears)"));
+        props.add("checked_at", stringProp("Date the release info was checked, YYYY-MM-DD (null clears)"));
+        props.add("notes", stringProp("Notes about the series (null clears)"));
+        schema.add("properties", props);
+        JsonArray required = new JsonArray();
+        required.add("name");
+        schema.add("required", required);
         return schema;
     }
 

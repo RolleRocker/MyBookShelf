@@ -15,6 +15,8 @@ import com.bookshelf.adapter.out.auth.JwtUtil;
 import com.bookshelf.adapter.out.persistence.InMemoryBookRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryGoalRepository;
 import com.bookshelf.adapter.out.persistence.InMemoryShelfRepository;
+import com.bookshelf.adapter.out.persistence.InMemorySeriesRepository;
+import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.adapter.out.persistence.InMemoryUserRepository;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
@@ -36,6 +38,7 @@ public class McpTest {
     private static HttpClient client;
     private static InMemoryBookRepository repository;
     private static InMemoryShelfRepository shelfRepository;
+    private static InMemorySeriesRepository seriesRepository;
     private static int port;
     private static String authToken;
 
@@ -45,7 +48,9 @@ public class McpTest {
         shelfRepository = new InMemoryShelfRepository(repository);
         BookController controller = new BookController(repository, new BookService(repository, null), shelfRepository);
         ShelfController shelfController = new ShelfController(shelfRepository, repository);
-        McpController mcpController = new McpController(repository, shelfRepository);
+        seriesRepository = new InMemorySeriesRepository();
+        McpController mcpController = new McpController(repository, shelfRepository,
+                new SeriesService(repository, seriesRepository));
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
@@ -192,7 +197,7 @@ public class McpTest {
 
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonArray tools = json.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(5, tools.size());
+        assertEquals(7, tools.size());
 
         // Verify all tool names are present
         var toolNames = new java.util.HashSet<String>();
@@ -207,6 +212,8 @@ public class McpTest {
         assertTrue(toolNames.contains("list_books"));
         assertTrue(toolNames.contains("get_book_by_isbn"));
         assertTrue(toolNames.contains("get_bookshelf_stats"));
+        assertTrue(toolNames.contains("list_series"));
+        assertTrue(toolNames.contains("update_series"));
     }
 
     @Test
@@ -465,5 +472,79 @@ public class McpTest {
         HttpResponse<String> response = mcpPost(toolCall(1, "list_books", "{}"));
         assertEquals(200, response.statusCode());
         assertTrue(getToolResultText(response).contains("Visible Book"));
+    }
+
+    // --- Format and series ---
+
+    private void addSeriesBook(String title, String format, String series, double number) throws Exception {
+        JsonObject book = new JsonObject();
+        book.addProperty("title", title);
+        book.addProperty("author", "Will Wight");
+        book.addProperty("readStatus", "FINISHED");
+        if (format != null) book.addProperty("format", format);
+        if (series != null) book.addProperty("series", series);
+        if (series != null) book.addProperty("seriesNumber", number);
+        client.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/books"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + authToken)
+                .POST(HttpRequest.BodyPublishers.ofString(book.toString()))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String callText(String tool, String args) throws Exception {
+        return getToolResultText(mcpPost(toolCall(1, tool, args)));
+    }
+
+    @Test
+    void t80_listBooksFiltersByFormatAndSeries() throws Exception {
+        addSeriesBook("Unsouled", "AUDIOBOOK", "Cradle", 1);
+        addSeriesBook("Soulsmith", "EBOOK", "Cradle", 2);
+        addSeriesBook("Other", "AUDIOBOOK", null, 0);
+
+        String audio = callText("list_books", "{\"format\":\"audiobook\"}");
+        assertTrue(audio.contains("Unsouled") && audio.contains("Other") && !audio.contains("Soulsmith"), audio);
+
+        String series = callText("list_books", "{\"series\":\" cradle \"}");
+        assertTrue(series.contains("Unsouled") && series.contains("Soulsmith") && !series.contains("Other"), series);
+
+        String both = callText("list_books", "{\"format\":\"EBOOK\",\"series\":\"Cradle\"}");
+        assertTrue(both.contains("Soulsmith") && !both.contains("Unsouled"), both);
+
+        assertEquals("format must be one of AUDIOBOOK, EBOOK, PRINT", callText("list_books", "{\"format\":\"vinyl\"}"));
+    }
+
+    @Test
+    void t81_listSeriesShowsStatusLine() throws Exception {
+        addSeriesBook("Unsouled", "AUDIOBOOK", "Cradle Test", 1);
+        String text = callText("list_series", "{}");
+        assertTrue(text.contains("Cradle Test: "), text);
+        assertTrue(text.contains("| latest: — | upcoming: — (checked never)"), text);
+    }
+
+    @Test
+    void t82_updateSeriesIsVisibleInListSeries() throws Exception {
+        addSeriesBook("Unsouled", "AUDIOBOOK", "Cradle Upd", 1);
+        String updated = callText("update_series",
+                "{\"name\":\"Cradle Upd\",\"upcoming\":\"Book 12 in 2027\",\"checked_at\":\"2026-12-01\"}");
+        assertTrue(updated.contains("upcoming: Book 12 in 2027 (checked 2026-12-01)"), updated);
+        String list = callText("list_series", "{\"active_only\":false}");
+        assertTrue(list.contains("Cradle Upd: ") && list.contains("upcoming: Book 12 in 2027 (checked 2026-12-01)"), list);
+        // Absent keys are unchanged; explicit null clears.
+        callText("update_series", "{\"name\":\"Cradle Upd\",\"latest_released\":\"Book 11\"}");
+        String kept = callText("list_series", "{}");
+        assertTrue(kept.contains("latest: Book 11 | upcoming: Book 12 in 2027"), kept);
+        callText("update_series", "{\"name\":\"Cradle Upd\",\"upcoming\":null}");
+        assertTrue(callText("list_series", "{}").contains("latest: Book 11 | upcoming: — "));
+    }
+
+    @Test
+    void t83_updateSeriesUnknownAndInvalid() throws Exception {
+        String missing = callText("update_series", "{\"name\":\"No Such Series\",\"upcoming\":\"x\"}");
+        assertTrue(missing.toLowerCase().contains("not found"), missing);
+        addSeriesBook("Unsouled", "AUDIOBOOK", "Cradle Bad", 1);
+        String bad = callText("update_series", "{\"name\":\"Cradle Bad\",\"checked_at\":\"yesterday\"}");
+        assertFalse(bad.isBlank());
+        assertTrue(callText("update_series", "{}").toLowerCase().contains("name"));
     }
 }
