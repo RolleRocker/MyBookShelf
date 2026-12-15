@@ -261,11 +261,15 @@ function seriesLabel(book) {
 }
 
 function normalizeSeries(name) {
-  return (name || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return (name || "").trim().toLowerCase();
 }
 
 function setSeriesFilter(name) {
   currentSeriesFilter = name || "";
+  if (currentSeriesFilter) {
+    currentSort = "series,asc";
+    sortSelect.value = currentSort;
+  }
   currentPage = 1;
   refreshCurrentView();
 }
