@@ -15,6 +15,9 @@ function handleAuthExpired() {
 let currentFilter = "all";
 let allBooks = [];
 let groupByAuthor = false;
+let groupBySeries = false;
+let currentFormat = "";
+let currentSeriesFilter = "";
 let searchQuery = "";
 let currentSubjectFilter = "";
 let currentSort = "";
@@ -67,6 +70,11 @@ const scannerModal = document.getElementById("scanner-modal");
 const scannerClose = document.getElementById("scanner-close");
 const scannerError = document.getElementById("scanner-error");
 const groupToggle = document.getElementById("group-toggle");
+const groupSeriesToggle = document.getElementById("group-series-toggle");
+const formatFilter = document.getElementById("format-filter");
+const editFormat = document.getElementById("edit-format");
+const editSeries = document.getElementById("edit-series");
+const editSeriesNumber = document.getElementById("edit-series-number");
 const refreshBtn = document.getElementById("refresh-library-btn");
 const searchInput = document.getElementById("search-input");
 const sortSelect = document.getElementById("sort-select");
@@ -241,6 +249,31 @@ function renderStars(rating, bookId) {
   return html;
 }
 
+const FORMAT_LABELS = {
+  AUDIOBOOK: "\u{1F3A7} Audiobook",
+  EBOOK: "\u{1F4F1} E-book",
+  PRINT: "\u{1F4D6} Print",
+};
+
+/** "Cradle #10" or "Cradle" when there is no number; whole numbers print without ".0". */
+function seriesLabel(book) {
+  return book.seriesNumber != null ? `${book.series} #${book.seriesNumber}` : book.series;
+}
+
+function normalizeSeries(name) {
+  return (name || "").trim().toLowerCase();
+}
+
+function setSeriesFilter(name) {
+  currentSeriesFilter = name || "";
+  if (currentSeriesFilter) {
+    currentSort = "series,asc";
+    sortSelect.value = currentSort;
+  }
+  currentPage = 1;
+  refreshCurrentView();
+}
+
 function createBookCard(book) {
   const card = document.createElement("div");
   card.className = `book-card${book.readStatus === "DNF" ? " dnf" : ""}`;
@@ -274,7 +307,9 @@ function createBookCard(book) {
         <div class="book-info">
             <div class="book-title${isLoading ? " loading" : ""}">${escapeHtml(titleText)}</div>
             ${authorText ? `<div class="book-author">${escapeHtml(authorText)}</div>` : ""}
+            ${book.series ? `<a class="book-series" href="#" data-series="${escapeHtml(book.series)}" title="Show this series">${escapeHtml(seriesLabel(book))}</a>` : ""}
             <div class="book-badges">
+                ${FORMAT_LABELS[book.format] ? `<span class="badge badge-format">${FORMAT_LABELS[book.format]}</span>` : ""}
                 ${book.genre ? `<span class="badge badge-genre">${escapeHtml(book.genre)}</span>` : ""}
                 <span class="badge badge-status ${statusClass(book.readStatus)}">${statusLabel(book.readStatus)}</span>
             </div>
@@ -355,8 +390,24 @@ function sanitizeColor(color) {
 
 // ---- Filtered Books ----
 
+/** Series name first (books without a series last), then series number, then title. */
+function compareBySeries(a, b) {
+  const as = normalizeSeries(a.series);
+  const bs = normalizeSeries(b.series);
+  if (as !== bs) {
+    if (!as) return 1;
+    if (!bs) return -1;
+    return as.localeCompare(bs, undefined, { sensitivity: "base" });
+  }
+  const an = a.seriesNumber != null ? a.seriesNumber : Infinity;
+  const bn = b.seriesNumber != null ? b.seriesNumber : Infinity;
+  if (an !== bn) return an < bn ? -1 : 1;
+  return (a.title || "").localeCompare(b.title || "", undefined, { sensitivity: "base" });
+}
+
 function getSortedBooks(books) {
   if (!currentSort) return books;
+  if (currentSort === "series,asc") return [...books].sort(compareBySeries);
   const [field, dir] = currentSort.split(",");
   const asc = dir !== "desc";
   return [...books].sort((a, b) => {
@@ -380,6 +431,18 @@ function getSortedBooks(books) {
   });
 }
 
+/** Format and series filters, shared by the library and shelf views. */
+function applyFormatSeriesFilters(books) {
+  if (currentFormat) {
+    books = books.filter((b) => b.format === currentFormat);
+  }
+  if (currentSeriesFilter) {
+    const key = normalizeSeries(currentSeriesFilter);
+    books = books.filter((b) => normalizeSeries(b.series) === key);
+  }
+  return books;
+}
+
 function getFilteredBooks() {
   let books = allBooks.filter((b) => !pendingDeletes.has(b.id));
   if (searchQuery) {
@@ -396,6 +459,7 @@ function getFilteredBooks() {
       (b) => b.subjects && b.subjects.some((s) => s.toLowerCase() === sq),
     );
   }
+  books = applyFormatSeriesFilters(books);
   if (currentFilter !== "all") {
     books = books.filter((b) => b.readStatus === currentFilter);
   }
@@ -408,6 +472,17 @@ function updateSubjectFilterChip() {
   if (currentSubjectFilter) {
     document.getElementById("active-tag-label").textContent =
       currentSubjectFilter;
+    chip.hidden = false;
+  } else {
+    chip.hidden = true;
+  }
+}
+
+function updateSeriesFilterChip() {
+  const chip = document.getElementById("active-series-filter");
+  if (!chip) return;
+  if (currentSeriesFilter) {
+    document.getElementById("active-series-label").textContent = currentSeriesFilter;
     chip.hidden = false;
   } else {
     chip.hidden = true;
@@ -451,14 +526,16 @@ function renderBooks(books) {
   books = books.filter((b) => !pendingDeletes.has(b.id));
   lastRenderedBooks = books;
   updateSubjectFilterChip();
+  updateSeriesFilterChip();
+  const grouped = groupByAuthor || groupBySeries;
   bookGrid.innerHTML = "";
-  bookGrid.classList.toggle("grouped", groupByAuthor);
+  bookGrid.classList.toggle("grouped", grouped);
   if (books.length === 0) {
     emptyState.hidden = false;
   } else {
     emptyState.hidden = true;
-    if (groupByAuthor) {
-      renderBooksGrouped(books);
+    if (grouped) {
+      renderBooksGrouped(books, groupBySeries ? SERIES_GROUPING : AUTHOR_GROUPING);
     } else {
       books.forEach((book) => {
         bookGrid.appendChild(createBookCard(book));
@@ -502,15 +579,29 @@ function gridColumnCount() {
   return Math.max(1, cols.length);
 }
 
-function renderBooksGrouped(books) {
+const AUTHOR_GROUPING = {
+  key: (book) => normalizeAuthor(book.author) || "_unknown",
+  label: (book) => book.author || "Unknown Author",
+  groupSortKey: authorSortKey,
+  compareBooks: (a, b) =>
+    (a.title || "").localeCompare(b.title || "", undefined, { sensitivity: "base" }),
+};
+
+const SERIES_GROUPING = {
+  key: (book) => normalizeSeries(book.series) || "_unknown",
+  label: (book) => (book.series ? book.series.trim() : "No series"),
+  groupSortKey: (label) => label,
+  compareBooks: compareBySeries,
+};
+
+function renderBooksGrouped(books, grouping = AUTHOR_GROUPING) {
   const groups = new Map();
-  const displayNames = new Map(); // normalized key -> best display name
+  const displayNames = new Map(); // key -> best display name
   books.forEach((book) => {
-    const raw = book.author || "";
-    const key = normalizeAuthor(raw) || "_unknown";
+    const key = grouping.key(book);
     if (!groups.has(key)) {
       groups.set(key, []);
-      displayNames.set(key, raw || "Unknown Author");
+      displayNames.set(key, grouping.label(book));
     }
     groups.get(key).push(book);
   });
@@ -518,21 +609,18 @@ function renderBooksGrouped(books) {
   const sortedKeys = [...groups.keys()].sort((a, b) => {
     if (a === "_unknown") return 1;
     if (b === "_unknown") return -1;
-    return authorSortKey(displayNames.get(a)).localeCompare(
-      authorSortKey(displayNames.get(b)), undefined, { sensitivity: "base" });
+    const sortKey = grouping.groupSortKey || ((n) => authorSortKey(n));
+    return sortKey(displayNames.get(a)).localeCompare(
+      sortKey(displayNames.get(b)), undefined, { sensitivity: "base" });
   });
-  // Each author section spans as many columns as it has books (up to the full row), so
-  // authors with one or two books sit side by side instead of each taking a whole row.
+  // Each section spans as many columns as it has books (up to the full row), so
+  // groups with one or two books sit side by side instead of each taking a whole row.
   const columns = gridColumnCount();
 
   sortedKeys.forEach((key) => {
     const authorBooks = groups.get(key);
     const displayName = displayNames.get(key);
-    authorBooks.sort((a, b) =>
-      (a.title || "").localeCompare(b.title || "", undefined, {
-        sensitivity: "base",
-      }),
-    );
+    authorBooks.sort(grouping.compareBooks);
 
     const span = Math.min(authorBooks.length, columns);
     const section = document.createElement("section");
@@ -553,7 +641,7 @@ function renderBooksGrouped(books) {
 let lastGroupedColumns = 0;
 let groupResizeTimer;
 window.addEventListener("resize", () => {
-  if (!groupByAuthor) return;
+  if (!groupByAuthor && !groupBySeries) return;
   clearTimeout(groupResizeTimer);
   groupResizeTimer = setTimeout(() => {
     const cols = gridColumnCount();
@@ -719,6 +807,26 @@ function getStarRatingFromEvent(e) {
 
 // ---- Edit Modal ----
 
+let seriesNamesLoaded = false;
+
+/** Fills the series datalist from GET /series once per page load. */
+async function loadSeriesNames() {
+  if (seriesNamesLoaded) return;
+  seriesNamesLoaded = true;
+  try {
+    const series = await apiGet("/series");
+    const list = document.getElementById("series-names");
+    list.innerHTML = "";
+    (series || []).forEach((s) => {
+      const option = document.createElement("option");
+      option.value = s.name;
+      list.appendChild(option);
+    });
+  } catch (e) {
+    seriesNamesLoaded = false;
+  }
+}
+
 function openEditModal(bookId) {
   const book = allBooks.find((b) => b.id === bookId);
   if (!book) return;
@@ -727,6 +835,10 @@ function openEditModal(bookId) {
   editTitle.value = book.title || "";
   editAuthor.value = book.author || "";
   editGenre.value = book.genre || "";
+  editFormat.value = book.format || "";
+  editSeries.value = book.series || "";
+  editSeriesNumber.value = book.seriesNumber != null ? book.seriesNumber : "";
+  loadSeriesNames();
   editStatus.value = book.readStatus;
   editProgress.value = book.readingProgress != null ? book.readingProgress : "";
   progressGroup.hidden =
@@ -775,6 +887,20 @@ async function submitEdit(e) {
   updates.author = authorVal || null;
   updates.genre = genreVal || null;
   updates.readStatus = editStatus.value;
+  updates.format = editFormat.value || null;
+  const seriesVal = editSeries.value.trim();
+  updates.series = seriesVal || null;
+  if (seriesVal && editSeriesNumber.value !== "") {
+    const numVal = parseFloat(editSeriesNumber.value);
+    if (isNaN(numVal) || numVal < 0 || numVal > 9999) {
+      showToast("Series number must be between 0 and 9999", "error");
+      return;
+    }
+    updates.seriesNumber = numVal;
+  } else {
+    updates.seriesNumber = null;
+  }
+  if (seriesVal) seriesNamesLoaded = false; // pick up a newly typed series next time
   if (
     (editStatus.value === "READING" || editStatus.value === "DNF") &&
     editProgress.value !== ""
@@ -1564,6 +1690,7 @@ function renderShelfView() {
         (b) => b.subjects && b.subjects.some((s) => s.toLowerCase() === sq),
       );
     }
+    filtered = applyFormatSeriesFilters(filtered);
     if (currentFilter !== "all") {
       filtered = filtered.filter((b) => b.readStatus === currentFilter);
     }
@@ -2150,10 +2277,35 @@ filterTabs.forEach((tab) => {
 // Group by author toggle
 groupToggle.addEventListener("click", () => {
   groupByAuthor = !groupByAuthor;
+  if (groupByAuthor) groupBySeries = false;
   groupToggle.classList.toggle("active", groupByAuthor);
+  groupSeriesToggle.classList.toggle("active", groupBySeries);
   lastGroupedColumns = gridColumnCount();
   currentPage = 1;
   refreshCurrentView();
+});
+
+// Group by series toggle (exclusive with group by author)
+groupSeriesToggle.addEventListener("click", () => {
+  groupBySeries = !groupBySeries;
+  if (groupBySeries) groupByAuthor = false;
+  groupToggle.classList.toggle("active", groupByAuthor);
+  groupSeriesToggle.classList.toggle("active", groupBySeries);
+  lastGroupedColumns = gridColumnCount();
+  currentPage = 1;
+  refreshCurrentView();
+});
+
+// Format filter
+formatFilter.addEventListener("change", () => {
+  currentFormat = formatFilter.value;
+  currentPage = 1;
+  refreshCurrentView();
+});
+
+// Clear series filter
+document.getElementById("clear-series-filter").addEventListener("click", () => {
+  setSeriesFilter("");
 });
 
 // Sort select
@@ -2267,6 +2419,13 @@ bookGrid.addEventListener("click", (e) => {
     return;
   }
 
+  const seriesLink = e.target.closest(".book-series");
+  if (seriesLink) {
+    e.preventDefault();
+    setSeriesFilter(seriesLink.dataset.series);
+    return;
+  }
+
   const subjectTag = e.target.closest(".subject-tag");
   if (subjectTag) {
     const subject = subjectTag.dataset.subject;
@@ -2372,7 +2531,9 @@ document.addEventListener("keydown", (e) => {
     } else if (!shelfModal.hidden) closeShelfModal();
     else if (!scannerModal.hidden) closeScanner();
     else if (!editModal.hidden) closeEditModal();
+    else if (!document.getElementById("series-edit-dialog").hidden) closeSeriesEdit();
     else if (!document.getElementById("stats-panel").hidden) toggleStats();
+    else if (!document.getElementById("series-panel").hidden) toggleSeries();
   }
 });
 
@@ -2591,6 +2752,186 @@ document.getElementById("import-modal")?.addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.hidden = true;
 });
 
+// ---- Series Overview ----
+let seriesData = [];
+const seriesPanel = document.getElementById("series-panel");
+const seriesEditDialog = document.getElementById("series-edit-dialog");
+let seriesEditing = null;
+let seriesEditPrefilledChecked = null;
+let seriesEditInitial = null; // form values as opened, to send only what the user changed
+
+document.getElementById("series-toggle")?.addEventListener("click", toggleSeries);
+document.getElementById("series-filter")?.addEventListener("input", renderSeriesPanel);
+document.getElementById("series-active-only")?.addEventListener("change", loadSeries);
+document.getElementById("series-edit-close")?.addEventListener("click", closeSeriesEdit);
+document.getElementById("series-edit-cancel")?.addEventListener("click", closeSeriesEdit);
+seriesEditDialog?.addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeSeriesEdit();
+});
+document.getElementById("series-edit-form")?.addEventListener("submit", submitSeriesEdit);
+
+function toggleSeries() {
+  const opening = seriesPanel.hidden;
+  if (opening && !document.getElementById("stats-panel").hidden) toggleStats();
+  seriesPanel.hidden = !opening;
+  const btn = document.getElementById("series-toggle");
+  btn?.classList.toggle("active", opening);
+  btn?.setAttribute("aria-pressed", String(opening));
+  if (opening) loadSeries();
+}
+
+async function loadSeries() {
+  const list = document.getElementById("series-list");
+  const activeOnly = document.getElementById("series-active-only").checked;
+  try {
+    seriesData = (await apiGet(activeOnly ? "/series?status=active" : "/series")) || [];
+    renderSeriesPanel();
+  } catch {
+    list.textContent = "Failed to load series.";
+  }
+}
+
+function seriesCell(...lines) {
+  const td = document.createElement("td");
+  for (const line of lines) {
+    if (line === null) continue;
+    const d = document.createElement("div");
+    if (typeof line === "string") d.textContent = line;
+    else { d.className = line.cls; d.textContent = line.text; }
+    td.appendChild(d);
+  }
+  return td;
+}
+
+function renderSeriesPanel() {
+  const list = document.getElementById("series-list");
+  list.textContent = "";
+  const q = document.getElementById("series-filter").value.trim().toLowerCase();
+  const rows = seriesData.filter((s) => !q || s.name.toLowerCase().includes(q));
+  if (rows.length === 0) {
+    const p = document.createElement("p");
+    p.className = "stat-empty";
+    p.textContent = seriesData.length === 0
+      ? "No series yet. Add a series to a book to see it here."
+      : "No series match the filter.";
+    list.appendChild(p);
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "series-table";
+  const head = table.createTHead().insertRow();
+  for (const t of ["Series", "In your library", "Latest released", "Upcoming", ""]) {
+    const th = document.createElement("th");
+    th.textContent = t;
+    head.appendChild(th);
+  }
+  const body = table.createTBody();
+  for (const s of rows) {
+    const tr = body.insertRow();
+    const nameTd = document.createElement("td");
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "series-name-link";
+    link.textContent = s.name;
+    link.addEventListener("click", () => {
+      toggleSeries();
+      setSeriesFilter(s.name);
+    });
+    nameTd.appendChild(link);
+    tr.appendChild(nameTd);
+    tr.appendChild(seriesCell(s.statusText || "\u2014"));
+    const checked = s.checkedAt ? { cls: "series-checked", text: "checked " + s.checkedAt } : null;
+    tr.appendChild(seriesCell(s.latestReleased || "\u2014", checked));
+    tr.appendChild(seriesCell(s.upcoming || "\u2014", checked));
+    const actTd = document.createElement("td");
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "series-edit-btn";
+    edit.textContent = "\u270E";
+    edit.title = "Edit series";
+    edit.setAttribute("aria-label", "Edit series " + s.name);
+    edit.addEventListener("click", () => openSeriesEdit(s));
+    actTd.appendChild(edit);
+    tr.appendChild(actTd);
+  }
+  list.appendChild(table);
+}
+
+function openSeriesEdit(s) {
+  seriesEditing = s;
+  document.getElementById("series-edit-name").value = s.name;
+  document.getElementById("series-edit-latest").value = s.latestReleased || "";
+  document.getElementById("series-edit-upcoming").value = s.upcoming || "";
+  const now = new Date();
+  const localToday = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+  document.getElementById("series-edit-checked").value =
+    s.checkedAt || localToday;
+  document.getElementById("series-edit-notes").value = s.notes || "";
+  seriesEditInitial = {
+    latestReleased: s.latestReleased || null,
+    upcoming: s.upcoming || null,
+    checkedAt: s.checkedAt || null,
+    notes: s.notes || null,
+  };
+  seriesEditPrefilledChecked = s.checkedAt || localToday;
+  seriesEditDialog.hidden = false;
+  document.getElementById("series-edit-latest").focus();
+}
+
+function closeSeriesEdit() {
+  seriesEditDialog.hidden = true;
+  seriesEditing = null;
+  seriesEditInitial = null;
+}
+
+async function submitSeriesEdit(e) {
+  e.preventDefault();
+  if (!seriesEditing) return;
+  const val = (id) => document.getElementById(id).value.trim() || null;
+  const form = {
+    latestReleased: val("series-edit-latest"),
+    upcoming: val("series-edit-upcoming"),
+    checkedAt: val("series-edit-checked"),
+    notes: val("series-edit-notes"),
+  };
+  // Send only what the user changed, so a rename onto an existing series
+  // cannot overwrite that series' own fields with the form's old values.
+  const body = {};
+  for (const key of Object.keys(form)) {
+    if (form[key] !== seriesEditInitial[key]) body[key] = form[key];
+  }
+  // A pure rename (or untouched prefilled date) must not stamp a check date.
+  const onlyDatePrefill =
+    Object.keys(body).length === 1 &&
+    body.checkedAt === seriesEditPrefilledChecked &&
+    seriesEditInitial.checkedAt === null;
+  if (onlyDatePrefill) delete body.checkedAt;
+  const oldName = seriesEditing.name;
+  const newName = document.getElementById("series-edit-name").value.trim();
+  const renamed = newName && newName !== oldName;
+  if (renamed) body.name = newName;
+  try {
+    await apiPut("/series?name=" + encodeURIComponent(oldName), body);
+    closeSeriesEdit();
+    showToast("Series saved");
+    if (renamed) {
+      seriesNamesLoaded = false;
+      if (normalizeSeries(currentSeriesFilter) === normalizeSeries(oldName)) {
+        currentSeriesFilter = newName;
+      }
+      await loadBooks();
+      refreshCurrentView();
+    }
+    await loadSeries();
+  } catch (err) {
+    showToast(err.message || "Failed to save series", "error");
+  }
+}
+
 // ---- Stats Dashboard ----
 document.getElementById("stats-toggle")?.addEventListener("click", toggleStats);
 
@@ -2598,6 +2939,7 @@ async function toggleStats() {
   const panel = document.getElementById("stats-panel");
   if (!panel) return;
   const isHidden = panel.hidden;
+  if (isHidden && !document.getElementById("series-panel").hidden) toggleSeries();
   panel.hidden = !isHidden;
   const statsBtn = document.getElementById("stats-toggle");
   statsBtn?.classList.toggle("active", isHidden);

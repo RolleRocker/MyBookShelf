@@ -24,7 +24,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **486 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **604 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
 
 ## Tech Stack
 
@@ -90,7 +90,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-All 486 unit tests use an in-memory repository — no database or Docker required. 11 integration tests (Open Library) are excluded from the default run.
+590 of the 604 tests use in-memory repositories (no database needed); 14 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable. 11 integration tests (Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -98,7 +98,7 @@ All 486 unit tests use an in-memory repository — no database or Docker require
 
 | Method | Path | Description | Status |
 |--------|------|-------------|--------|
-| `GET` | `/books` | List all books. Supports `?genre=`, `?readStatus=`, `?search=`, `?subject=`, `?sort=`, `?page=`, `?size=` | `200` |
+| `GET` | `/books` | List all books. Supports `?genre=`, `?readStatus=`, `?format=`, `?series=`, `?search=`, `?subject=`, `?sort=`, `?page=`, `?size=` | `200` |
 | `POST` | `/books` | Add a new book | `201` |
 | `GET` | `/books/{id}` | Get a book by ID | `200` |
 | `PUT` | `/books/{id}` | Partial update (only sent fields change) | `200` |
@@ -128,6 +128,9 @@ All 486 unit tests use an in-memory repository — no database or Docker require
 | `POST` | `/auth/google` | Login with Google ID token | `200`/`201` |
 | `POST` | `/auth/logout` | Clear the browser session cookie | `204` |
 | `GET` | `/auth/config` | Returns `{googleClientId, registrationOpen, authRequired}` for frontend | `200` |
+| `GET` | `/series` | Series overview (`?status=active`) | `200` |
+| `GET` | `/series?name=` | One series overview | `200` |
+| `PUT` | `/series?name=` | Set latestReleased/upcoming/notes/checkedAt for a series | `200` |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
 ### Create a book
@@ -319,7 +322,7 @@ static/
 ## Testing
 
 ```bash
-# Run all unit tests (392 tests)
+# Run all unit tests (590 tests)
 ./gradlew test
 
 # Run integration tests (11 tests, requires network)

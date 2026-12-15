@@ -5,6 +5,7 @@ import com.bookshelf.adapter.in.http.BookController;
 import com.bookshelf.adapter.in.http.BookCsvController;
 import com.bookshelf.adapter.in.http.BookStatsController;
 import com.bookshelf.adapter.in.http.GoalController;
+import com.bookshelf.adapter.in.http.SeriesController;
 import com.bookshelf.adapter.in.http.ShelfController;
 import com.bookshelf.adapter.in.mcp.McpController;
 import com.bookshelf.adapter.out.auth.GoogleTokenVerifier;
@@ -15,7 +16,9 @@ import com.bookshelf.adapter.out.enrichment.OpenLibraryClient;
 import com.bookshelf.adapter.out.persistence.DatabaseConfig;
 import com.bookshelf.adapter.out.persistence.JdbcBookRepository;
 import com.bookshelf.adapter.out.persistence.JdbcGoalRepository;
+import com.bookshelf.adapter.out.persistence.JdbcSeriesRepository;
 import com.bookshelf.adapter.out.persistence.JdbcShelfRepository;
+import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.adapter.out.persistence.JdbcUserRepository;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.GoalRepository;
@@ -77,9 +80,15 @@ public class App {
             goalRepository,
             repository
         );
+        SeriesService seriesService = new SeriesService(
+            repository,
+            new JdbcSeriesRepository(dbConfig.getDataSource())
+        );
+        SeriesController seriesController = new SeriesController(seriesService);
         McpController mcpController = new McpController(
             repository,
-            shelfRepository
+            shelfRepository,
+            seriesService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());
@@ -122,6 +131,7 @@ public class App {
             goalController,
             authController
         );
+        addSeriesRoutes(router, seriesController);
 
         StaticFileHandler staticHandler = new StaticFileHandler(staticDir);
         router.setFallbackHandler(staticHandler::handle);
@@ -216,6 +226,12 @@ public class App {
      */
     static final java.util.regex.Pattern PUBLIC_COVER_PATH = java.util.regex.Pattern.compile(
         "/books/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/cover");
+
+    /** Series routes; the name is a query parameter because path segments are not URL-decoded. */
+    public static void addSeriesRoutes(Router router, SeriesController c) {
+        router.addRoute("GET", "/series", c::handleGetSeries);
+        router.addRoute("PUT", "/series", c::handleUpdateSeries);
+    }
 
     public static Router createRouter(
         BookController controller,

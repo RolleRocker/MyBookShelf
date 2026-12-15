@@ -1,6 +1,7 @@
 package com.bookshelf.adapter.in.http;
 
 import com.bookshelf.domain.model.Book;
+import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.service.BookService;
@@ -24,7 +25,8 @@ public class BookCsvController {
     private static final String[] CSV_COLUMNS = {
         "id", "title", "author", "genre", "rating", "isbn", "publisher",
         "publishDate", "pageCount", "subjects", "readStatus", "readingProgress",
-        "review", "startedAt", "finishedAt", "coverUrl", "createdAt"
+        "review", "startedAt", "finishedAt", "coverUrl", "createdAt",
+        "format", "series", "seriesNumber"
     };
 
     private final BookRepository repository;
@@ -59,7 +61,10 @@ public class BookCsvController {
                 csv.append(csvField(b.getStartedAt())).append(',');
                 csv.append(csvField(b.getFinishedAt())).append(',');
                 csv.append(csvField(b.getCoverUrl())).append(',');
-                csv.append(b.getCreatedAt() != null ? b.getCreatedAt().toString() : "");
+                csv.append(b.getCreatedAt() != null ? b.getCreatedAt().toString() : "").append(',');
+                csv.append(b.getFormat() != null ? b.getFormat().name() : "").append(',');
+                csv.append(csvField(b.getSeries())).append(',');
+                csv.append(formatSeriesNumber(b.getSeriesNumber()));
                 csv.append("\r\n");
             }
             Map<String, String> headers = new HashMap<>();
@@ -157,6 +162,11 @@ public class BookCsvController {
         result.addProperty("errors", errors);
         result.add("details", details);
         return HttpResponse.ok(gson.toJson(result));
+    }
+
+    private static String formatSeriesNumber(Double n) {
+        if (n == null) return "";
+        return n == Math.rint(n) && Math.abs(n) < 1e15 ? String.valueOf(n.longValue()) : n.toString();
     }
 
     private String csvField(String value) {
@@ -370,6 +380,24 @@ public class BookCsvController {
         book.setStartedAt(getCsvCol(cols, colIndex, "startedAt"));
         book.setFinishedAt(getCsvCol(cols, colIndex, "finishedAt"));
         book.setCoverUrl(getCsvCol(cols, colIndex, "coverUrl"));
+
+        String format = getCsvCol(cols, colIndex, "format");
+        if (format != null) {
+            try {
+                book.setFormat(BookFormat.valueOf(format.toUpperCase(java.util.Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("format must be one of AUDIOBOOK, EBOOK, PRINT");
+            }
+        }
+        book.setSeries(getCsvCol(cols, colIndex, "series"));
+        String seriesNumber = getCsvCol(cols, colIndex, "seriesNumber");
+        if (seriesNumber != null) {
+            try {
+                book.setSeriesNumber(Double.parseDouble(seriesNumber));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("seriesNumber must be a number");
+            }
+        }
 
         // Ignore imported createdAt — always use current time to prevent stats manipulation
         book.setCreatedAt(Instant.now());

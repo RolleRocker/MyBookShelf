@@ -1,6 +1,7 @@
 package com.bookshelf.adapter.out.persistence;
 
 import com.bookshelf.domain.model.Book;
+import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.ReadStatus;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -44,6 +45,11 @@ final class BookRowMapper {
         book.setStartedAt(startedAt != null ? startedAt.toString() : null);
         java.sql.Date finishedAt = rs.getDate("finished_at");
         book.setFinishedAt(finishedAt != null ? finishedAt.toString() : null);
+        String format = rs.getString("format");
+        book.setFormat(format != null ? BookFormat.valueOf(format) : null);
+        book.setSeries(rs.getString("series"));
+        java.math.BigDecimal seriesNumber = rs.getBigDecimal("series_number");
+        book.setSeriesNumber(seriesNumber != null ? seriesNumber.doubleValue() : null);
         Timestamp createdAt = rs.getTimestamp("created_at");
         if (createdAt != null) book.setCreatedAt(createdAt.toInstant());
         Timestamp updatedAt = rs.getTimestamp("updated_at");

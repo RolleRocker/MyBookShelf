@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.bookshelf.adapter.out.persistence.InMemoryBookRepository;
 import com.bookshelf.domain.model.Book;
+import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.ReadStatus;
+import com.bookshelf.domain.exception.BookValidationException;
 import com.bookshelf.domain.port.out.BookEnricher;
 import java.util.ArrayList;
 import java.util.List;
@@ -224,5 +226,45 @@ class BookServiceTest {
         assertEquals(0, plain.reEnrichAll());
         plain.importBook(book("Dune", DUNE_ISBN));
         assertThrows(IllegalStateException.class, plain::reEnrichAll);
+    }
+
+    private Book withSeries(String series, Double number) {
+        Book b = book("Unsouled", null);
+        b.setSeries(series);
+        b.setSeriesNumber(number);
+        return b;
+    }
+
+    @Test
+    void seriesIsTrimmedAndBlankBecomesNull() {
+        assertEquals("Cradle", service.create(withSeries("  Cradle ", null)).getSeries());
+        assertNull(service.create(withSeries("   ", null)).getSeries());
+    }
+
+    @Test
+    void seriesLongerThan200IsRejected() {
+        BookValidationException e = assertThrows(BookValidationException.class,
+                () -> service.create(withSeries("x".repeat(201), null)));
+        assertEquals("series exceeds maximum length of 200", e.getMessage());
+        service.create(withSeries("x".repeat(200), null));
+    }
+
+    @Test
+    void seriesNumberOutOfRangeIsRejected() {
+        for (double bad : new double[] {-1, 10000}) {
+            BookValidationException e = assertThrows(BookValidationException.class,
+                    () -> service.create(withSeries("S", bad)));
+            assertEquals("seriesNumber must be between 0 and 9999", e.getMessage());
+        }
+        assertEquals(0.25, service.create(withSeries("S", 0.25)).getSeriesNumber());
+        assertEquals(9999.0, service.create(withSeries("S", 9999.0)).getSeriesNumber());
+    }
+
+    @Test
+    void formatIsStored() {
+        Book b = book("Dune", null);
+        b.setFormat(BookFormat.AUDIOBOOK);
+        Book created = service.create(b);
+        assertEquals(BookFormat.AUDIOBOOK, repository.findById(created.getId()).orElseThrow().getFormat());
     }
 }

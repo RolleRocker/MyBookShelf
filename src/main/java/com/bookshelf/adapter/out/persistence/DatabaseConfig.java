@@ -13,18 +13,19 @@ public class DatabaseConfig {
     private final HikariDataSource dataSource;
 
     public DatabaseConfig() {
-        String host = envOrDefault("DB_HOST", "localhost");
-        String port = envOrDefault("DB_PORT", "5432");
-        String dbName = envOrDefault("DB_NAME", "bookshelf");
-        String user = envOrDefault("DB_USER", "bookshelf");
-        String pass = envOrDefault("DB_PASS", "bookshelf");
-
-        HikariConfig config = new HikariConfig();
-        config.setJdbcUrl(
-            "jdbc:postgresql://" + host + ":" + port + "/" + dbName
+        this(
+            "jdbc:postgresql://" + envOrDefault("DB_HOST", "localhost") + ":"
+                + envOrDefault("DB_PORT", "5432") + "/" + envOrDefault("DB_NAME", "bookshelf"),
+            envOrDefault("DB_USER", "bookshelf"),
+            envOrDefault("DB_PASS", "bookshelf")
         );
+    }
+
+    public DatabaseConfig(String jdbcUrl, String user, String password) {
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl(jdbcUrl);
         config.setUsername(user);
-        config.setPassword(pass);
+        config.setPassword(password);
         config.setMaximumPoolSize(10);
 
         this.dataSource = new HikariDataSource(config);
@@ -91,6 +92,10 @@ public class DatabaseConfig {
              Statement stmt = conn.createStatement()) {
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS started_at DATE DEFAULT NULL");
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS finished_at DATE DEFAULT NULL");
+            stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS format VARCHAR(20) DEFAULT NULL");
+            stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS series VARCHAR(200) DEFAULT NULL");
+            stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS series_number NUMERIC(6,2) DEFAULT NULL");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_books_series_lower ON books(LOWER(series))");
         } catch (SQLException e) {
             throw new RuntimeException("Failed to run migrations", e);
         }
@@ -126,6 +131,26 @@ public class DatabaseConfig {
             );
         } catch (SQLException e) {
             throw new RuntimeException("Failed to run shelves migration", e);
+        }
+
+        // Series: user-maintained facts about a series (membership is derived from books.series)
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute(
+                """
+                CREATE TABLE IF NOT EXISTS series (
+                    name_key      VARCHAR(200) PRIMARY KEY,
+                    name          VARCHAR(200) NOT NULL,
+                    latest_released VARCHAR(500),
+                    upcoming        VARCHAR(500),
+                    checked_at      DATE,
+                    notes           TEXT,
+                    updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
+                );
+                """
+            );
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to run series migration", e);
         }
 
         // Half-star ratings migration: double existing ratings from 1-5 to 2-10 scale

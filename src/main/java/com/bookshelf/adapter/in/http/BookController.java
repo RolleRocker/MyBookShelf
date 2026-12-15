@@ -2,6 +2,7 @@ package com.bookshelf.adapter.in.http;
 
 import com.bookshelf.domain.exception.BookValidationException;
 import com.bookshelf.domain.model.Book;
+import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.model.Shelf;
 import com.bookshelf.domain.port.out.BookRepository;
@@ -59,6 +60,18 @@ public class BookController {
                 }
             }
 
+            BookFormat formatFilter = null;
+            String formatParam = request.getQueryParams().get("format");
+            if (formatParam != null && !formatParam.isBlank()) {
+                try {
+                    formatFilter = parseFormatValue(formatParam.trim());
+                } catch (IllegalArgumentException e) {
+                    return HttpResponse.badRequest(e.getMessage());
+                }
+            }
+            String seriesParam = request.getQueryParams().get("series");
+            String seriesFilter = seriesParam != null && !seriesParam.isBlank() ? seriesParam.trim() : null;
+
             List<Book> books;
             if (search != null && !search.isBlank()) {
                 books = repository.findBySearch(search.trim());
@@ -86,6 +99,17 @@ public class BookController {
                     .toList();
             }
 
+            if (formatFilter != null) {
+                BookFormat wanted = formatFilter;
+                books = books.stream().filter(b -> b.getFormat() == wanted).toList();
+            }
+            if (seriesFilter != null) {
+                books = books
+                    .stream()
+                    .filter(b -> b.getSeries() != null && b.getSeries().trim().equalsIgnoreCase(seriesFilter))
+                    .toList();
+            }
+
             String sortParam = request.getQueryParams().get("sort"); // e.g. "title,asc"
             if (sortParam != null && !sortParam.isBlank()) {
                 String[] parts = sortParam.split(",", 2);
@@ -93,6 +117,24 @@ public class BookController {
                 boolean desc =
                     parts.length > 1 &&
                     "desc".equalsIgnoreCase(parts[1].trim());
+
+                if (field.equals("series")) {
+                    // Unseried books stay last in both directions
+                    Comparator<Book> bySeries = Comparator.comparing(
+                        (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase(java.util.Locale.ROOT) : null,
+                        Comparator.nullsLast(Comparator.<String>naturalOrder())
+                    ).thenComparing(Book::getSeriesNumber, Comparator.nullsLast(Comparator.<Double>naturalOrder()))
+                     .thenComparing(b -> b.getTitle() != null ? b.getTitle().toLowerCase() : "");
+                    Comparator<Book> seriesOrder = desc
+                        ? Comparator.comparing(
+                            (Book b) -> b.getSeries() != null ? b.getSeries().toLowerCase(java.util.Locale.ROOT) : null,
+                            Comparator.nullsLast(Comparator.<String>reverseOrder())
+                        ).thenComparing(Book::getSeriesNumber, Comparator.nullsLast(Comparator.<Double>reverseOrder()))
+                         .thenComparing(b -> b.getTitle() != null ? b.getTitle().toLowerCase() : "")
+                        : bySeries;
+                    books = books.stream().sorted(seriesOrder).toList();
+                    field = "";
+                }
 
                 Comparator<Book> comparator = switch (field) {
                     case "title" -> Comparator.comparing(b ->
@@ -224,6 +266,9 @@ public class BookController {
             book.setReview(getStringField(json, "review"));
             book.setStartedAt(getStringField(json, "startedAt"));
             book.setFinishedAt(getStringField(json, "finishedAt"));
+            book.setFormat(parseFormat(json));
+            book.setSeries(getStringField(json, "series"));
+            book.setSeriesNumber(safeGetDouble(json, "seriesNumber"));
 
             bookService.create(book);
             return HttpResponse.created(enrichBookJson(book).toString());
@@ -260,6 +305,8 @@ public class BookController {
             Integer readingProgress = safeGetInt(json, "readingProgress");
             ReadStatus readStatus = parseReadStatus(json);
             List<String> subjects = parseSubjects(json);
+            BookFormat format = parseFormat(json);
+            Double seriesNumber = safeGetDouble(json, "seriesNumber");
 
             String previousIsbn = book.getIsbn();
 
@@ -277,6 +324,9 @@ public class BookController {
             if (json.has("subjects")) book.setSubjects(subjects);
             if (json.has("startedAt")) book.setStartedAt(getStringField(json, "startedAt"));
             if (json.has("finishedAt")) book.setFinishedAt(getStringField(json, "finishedAt"));
+            if (json.has("format")) book.setFormat(format);
+            if (json.has("series")) book.setSeries(getStringField(json, "series"));
+            if (json.has("seriesNumber")) book.setSeriesNumber(seriesNumber);
             if (readStatus != null) book.setReadStatus(readStatus);
 
             bookService.update(id, book, previousIsbn, json.keySet());
@@ -352,6 +402,35 @@ public class BookController {
             throw new IllegalArgumentException(
                 "'" + field + "' must be a valid integer"
             );
+        }
+    }
+
+    private Double safeGetDouble(JsonObject json, String field) {
+        if (!json.has(field) || json.get(field).isJsonNull()) return null;
+        try {
+            return json.get(field).getAsNumber().doubleValue();
+        } catch (NumberFormatException | UnsupportedOperationException | IllegalStateException e) {
+            throw new IllegalArgumentException("'" + field + "' must be a number");
+        }
+    }
+
+    /** Null if absent or JSON null. */
+    private BookFormat parseFormat(JsonObject json) {
+        if (!json.has("format") || json.get("format").isJsonNull()) return null;
+        try {
+            return parseFormatValue(json.get("format").getAsString());
+        } catch (UnsupportedOperationException | IllegalStateException e) {
+            throw new IllegalArgumentException(FORMAT_ERROR);
+        }
+    }
+
+    private static final String FORMAT_ERROR = "format must be one of AUDIOBOOK, EBOOK, PRINT";
+
+    private BookFormat parseFormatValue(String value) {
+        try {
+            return BookFormat.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(FORMAT_ERROR);
         }
     }
 
