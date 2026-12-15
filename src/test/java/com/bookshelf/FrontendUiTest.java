@@ -291,6 +291,18 @@ public class FrontendUiTest {
     }
 
     @Test
+    void toBuyPanelHasSortSelect() throws IOException {
+        String html = read("index.html");
+        assertTrue(html.contains("id=\"suggestions-sort\""), "suggestions-sort select");
+        for (String v : List.of("series", "author", "next")) {
+            assertTrue(Pattern.compile("<option value=\"" + v + "\"").matcher(html).find(), v);
+        }
+        String js = read("app.js");
+        assertTrue(Pattern.compile("getElementById\\(\"suggestions-sort\"\\)\\??\\.addEventListener\\(\"change\"").matcher(js).find(),
+                "sort change listener");
+    }
+
+    @Test
     void toBuyPanelListenersAreRegistered() throws IOException {
         String js = read("app.js");
         for (String id : List.of("suggestions-toggle", "series-book-form")) {
