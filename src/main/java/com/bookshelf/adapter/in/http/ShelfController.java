@@ -27,7 +27,7 @@ public class ShelfController {
     private static final int MAX_NAME_LENGTH = 100;
     private static final int MAX_DESCRIPTION_LENGTH = 2000;
     private static final int MAX_NOTES_LENGTH = 5000;
-    private static final Set<String> VALID_SORT_FIELDS = Set.of("custom", "title", "author", "rating", "created");
+    private static final Set<String> VALID_SORT_FIELDS = Set.of("custom", "title", "author", "rating", "created", "purchased");
     private static final Set<String> VALID_SORT_DIRECTIONS = Set.of("asc", "desc");
     private static final java.util.regex.Pattern HEX_COLOR_PATTERN =
             java.util.regex.Pattern.compile("^#[0-9a-fA-F]{6}$");

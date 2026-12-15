@@ -309,6 +309,14 @@ public class FrontendUiTest {
     }
 
     @Test
+    void shelfSortHasRecentlyBought() throws IOException {
+        String html = read("index.html");
+        int start = html.indexOf("<select id=\"shelf-sort\"");
+        String select = html.substring(start, html.indexOf("</select>", start));
+        assertTrue(select.contains("<option value=\"purchased,desc\">"), "shelf sort: recently bought");
+    }
+
+    @Test
     void editDialogAndLibrarySortHavePurchaseDate() throws IOException {
         String html = read("index.html");
         assertTrue(Pattern.compile("<input[^>]*type=\"date\"[^>]*id=\"edit-purchased\"|<input[^>]*id=\"edit-purchased\"[^>]*type=\"date\"").matcher(html).find(), "edit-purchased date input");
