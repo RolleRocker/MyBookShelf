@@ -29,10 +29,16 @@ class BookServiceTest {
     private static class RecordingEnricher implements BookEnricher {
         final List<String> single = new ArrayList<>();
         final List<List<String>> batches = new ArrayList<>();
+        final List<String> replacedCovers = new ArrayList<>();
 
         @Override
         public void enrichBookAsync(UUID bookId, String isbn, String coverUrl) {
             single.add(isbn != null ? isbn : coverUrl);
+        }
+
+        @Override
+        public void replaceCoverAsync(UUID bookId, String coverUrl) {
+            replacedCovers.add(coverUrl);
         }
 
         @Override
@@ -133,7 +139,7 @@ class BookServiceTest {
         Book b = enrichedBookInRepository();
         b.setIsbn(NEUROMANCER_ISBN);
 
-        service.update(b.getId(), b, DUNE_ISBN, Set.of("isbn"));
+        service.update(b.getId(), b, DUNE_ISBN, null, Set.of("isbn"));
 
         assertNull(b.getPublisher());
         assertNull(b.getPublishDate());
@@ -150,7 +156,7 @@ class BookServiceTest {
         b.setIsbn(NEUROMANCER_ISBN);
         b.setPublisher("My Publisher");
 
-        service.update(b.getId(), b, DUNE_ISBN, Set.of("isbn", "publisher"));
+        service.update(b.getId(), b, DUNE_ISBN, null, Set.of("isbn", "publisher"));
 
         assertEquals("My Publisher", b.getPublisher());
         assertNull(b.getPublishDate());
@@ -160,7 +166,7 @@ class BookServiceTest {
     void updateWithSameIsbnKeepsEnrichedFieldsAndDoesNotEnrich() {
         Book b = enrichedBookInRepository();
 
-        service.update(b.getId(), b, DUNE_ISBN, Set.of("isbn", "title"));
+        service.update(b.getId(), b, DUNE_ISBN, null, Set.of("isbn", "title"));
 
         assertEquals("Ace", b.getPublisher());
         assertTrue(enricher.single.isEmpty());
@@ -171,7 +177,7 @@ class BookServiceTest {
         Book b = enrichedBookInRepository();
         b.setIsbn(null);
 
-        service.update(b.getId(), b, DUNE_ISBN, Set.of("isbn"));
+        service.update(b.getId(), b, DUNE_ISBN, null, Set.of("isbn"));
 
         assertEquals("Ace", b.getPublisher());
         assertTrue(enricher.single.isEmpty());
@@ -182,7 +188,7 @@ class BookServiceTest {
         Book b = service.create(book("Dune", null));
         b.setReadStatus(ReadStatus.READING);
 
-        service.update(b.getId(), b, null, Set.of("readStatus"));
+        service.update(b.getId(), b, null, null, Set.of("readStatus"));
 
         assertEquals(java.time.LocalDate.now().toString(), b.getStartedAt());
     }
@@ -192,9 +198,60 @@ class BookServiceTest {
         Book b = service.create(book("Dune", null));
         b.setReadStatus(ReadStatus.READING); // e.g. already reading, only the title changes
 
-        service.update(b.getId(), b, null, Set.of("title"));
+        service.update(b.getId(), b, null, null, Set.of("title"));
 
         assertNull(b.getStartedAt());
+    }
+
+    // ---- Changing the cover URL ----
+
+    private static final String OTHER_COVER = "https://m.media-amazon.com/images/I/519KZlOwdLL._SL500_.jpg";
+
+    private Book audiobookWithCover() {
+        Book b = book("Unsouled", null);
+        b.setCoverUrl(AUDIBLE_COVER);
+        b = service.create(b);
+        b.setCoverData(new byte[] {1, 2, 3});
+        enricher.single.clear();
+        return b;
+    }
+
+    @Test
+    void newCoverUrlIsDownloadedToReplaceTheCover() {
+        Book b = audiobookWithCover();
+        b.setCoverUrl(OTHER_COVER);
+        service.update(b.getId(), b, null, AUDIBLE_COVER, Set.of("coverUrl"));
+        assertEquals(List.of(OTHER_COVER), enricher.replacedCovers);
+        // The old cover stays until the new one has been downloaded
+        assertArrayEquals(new byte[] {1, 2, 3}, repository.findById(b.getId()).orElseThrow().getCoverData());
+    }
+
+    @Test
+    void unchangedCoverUrlIsNotDownloadedAgain() {
+        Book b = audiobookWithCover();
+        service.update(b.getId(), b, null, AUDIBLE_COVER, Set.of("coverUrl", "title"));
+        assertTrue(enricher.replacedCovers.isEmpty());
+    }
+
+    @Test
+    void clearingCoverUrlKeepsTheDownloadedCover() {
+        Book b = audiobookWithCover();
+        b.setCoverUrl(null);
+        service.update(b.getId(), b, null, AUDIBLE_COVER, Set.of("coverUrl"));
+        assertTrue(enricher.replacedCovers.isEmpty());
+        Book stored = repository.findById(b.getId()).orElseThrow();
+        assertNull(stored.getCoverUrl());
+        assertArrayEquals(new byte[] {1, 2, 3}, stored.getCoverData());
+    }
+
+    @Test
+    void isbnChangeEnrichesInsteadOfReplacingTheCover() {
+        Book b = audiobookWithCover();
+        b.setIsbn(DUNE_ISBN);
+        b.setCoverUrl(OTHER_COVER);
+        service.update(b.getId(), b, null, AUDIBLE_COVER, Set.of("isbn", "coverUrl"));
+        assertEquals(List.of(DUNE_ISBN), enricher.single);
+        assertTrue(enricher.replacedCovers.isEmpty());
     }
 
     @Test
@@ -215,7 +272,7 @@ class BookServiceTest {
         b.setIsbn(NEUROMANCER_ISBN);
         b.setPublisher("Ace");
 
-        plain.update(b.getId(), b, DUNE_ISBN, Set.of("isbn"));
+        plain.update(b.getId(), b, DUNE_ISBN, null, Set.of("isbn"));
 
         assertEquals("Ace", b.getPublisher(), "nothing to re-enrich, so nothing is cleared");
     }

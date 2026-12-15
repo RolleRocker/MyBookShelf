@@ -31,6 +31,7 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - `Book.title`/`author` are optional when `isbn` is given (ISBN-only creation; DB allows `NULL`)
 - `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
 - `Book.purchasedAt` (YYYY-MM-DD, not in the future, null = unknown/not bought). Filled from Audible purchase history; `GET /books?sort=purchased,desc` keeps undated books last; `/suggestions` groups carry `lastPurchasedAt`
+- Audible imports use subject-tag conventions: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought (no `purchasedAt`). Cards with the `Audible Plus` tag get the violet `plus-title` style. Keep UI text and data in English
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 
 ### `GET /books` behavior
@@ -47,7 +48,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 - **Date auto-fill** — `READING` → auto-fills `startedAt`; `FINISHED`/`DNF` → auto-fills `finishedAt`; `WANT_TO_READ` → clears both
 - **Reading goals** — progress computed from finished books using `finishedAt` (preferred) or `createdAt` (fallback). `onPace` differs for past/current/future years
 - **Duplicate ISBNs allowed** — `findByIsbn` returns the oldest
-- **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB
+- **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB. `coverUrl` on POST is downloaded by enrichment; a changed `coverUrl` on PUT is downloaded by `BookEnricher.replaceCoverAsync` and replaces the cover only if the download works (allowlisted hosts only; a failure keeps the old cover)
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
 - **Authentication** — deny by default: a new GET route is protected unless added to `App.createAuthMiddleware`. JWT, cookie sessions, CSRF, rate limiting and Google OAuth details: `.claude/rules/auth.md`
 - **Series overview** — `series` table (hand-entered latestReleased/upcoming/notes/checkedAt, keyed by `LOWER(TRIM(name))`); `SeriesService` computes the overview from books + that row. REST `GET /series[?status=active]`, `GET/PUT /series?name=` (name is a query param: the router doesn't decode path segments). MCP `list_series`/`update_series`
@@ -59,7 +60,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 
 ## MCP Integration
 
-`POST /mcp` (JSON-RPC 2.0, JWT or `MCP_API_KEY`) — details in `.claude/rules/mcp.md`.
+`POST /mcp` (JSON-RPC 2.0, JWT or `MCP_API_KEY`) — details in `.claude/rules/mcp.md`. `.mcp.json` points at `http://127.0.0.1:8080/mcp`, not `localhost`: Docker publishes the port on IPv4 loopback only, and clients that try `::1` first get ECONNREFUSED.
 
 ## Environment Variables
 
@@ -75,4 +76,4 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 
 ## Testing
 
-JUnit 5 with `java.net.HttpClient`. Each test class starts the server on a random port (`new ServerSocket(0)`) with in-memory repositories (no DB required). `JdbcFormatSeriesTest` runs the real migrations and Jdbc repositories against a Testcontainers `postgres:16-alpine` container (`@Testcontainers(disabledWithoutDocker = true)`: skipped, not failed, without Docker). `OpenLibraryTest` is live-network and excluded from the default run (`./gradlew integrationTest`). Frontend rules are enforced by static-scan tests: `FrontendAuthTest`, `FrontendUiTest`, `ContentSecurityPolicyTest`.
+JUnit 5 with `java.net.HttpClient`. Each test class starts the server on a random port (`new ServerSocket(0)`) with in-memory repositories (no DB required). `JdbcFormatSeriesTest` runs the real migrations and Jdbc repositories against a Testcontainers `postgres:16-alpine` container (`@Testcontainers(disabledWithoutDocker = true)`: skipped, not failed, without Docker). `OpenLibraryTest` is live-network and excluded from the default run (`./gradlew integrationTest`). Frontend rules are enforced by static-scan tests: `FrontendAuthTest`, `FrontendUiTest`, `ContentSecurityPolicyTest`. `FrontendSortTest` cuts the sort functions out of `static/app.js`, runs them in Node against fixed data and checks every library and To buy sort option (skipped without Node); a new sort option needs a case there. The library sorts client-side in `getSortedBooks`, so a new sort field must be handled there as well as in `BookController`. `static/` is a declared input of the `test` task, so frontend changes re-run the tests.

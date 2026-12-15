@@ -114,11 +114,14 @@ public class BookService {
      * Stores a book the caller has already merged a partial update into.
      *
      * @param previousIsbn the ISBN before the update
+     * @param previousCoverUrl the cover URL before the update: a different, non-blank one
+     *        replaces the cover once downloaded
      * @param fieldsInRequest the fields the update set explicitly (including to null):
      *        a read-status change fills or clears the dates not among them, and an ISBN
      *        change clears the enriched fields not among them before re-enriching
      */
-    public Optional<Book> update(UUID id, Book book, String previousIsbn, Set<String> fieldsInRequest) {
+    public Optional<Book> update(UUID id, Book book, String previousIsbn, String previousCoverUrl,
+                                 Set<String> fieldsInRequest) {
         if (fieldsInRequest.contains("readStatus")) {
             applyStatusDates(book, fieldsInRequest.contains("startedAt"), fieldsInRequest.contains("finishedAt"));
         }
@@ -137,11 +140,19 @@ public class BookService {
             book.setCoverData(null);
         }
 
+        // A new cover URL replaces the cover once it has been downloaded (an ISBN change
+        // re-enriches instead, which covers the URL too)
+        boolean replaceCover = enricher != null && !reEnrich
+            && fieldsInRequest.contains("coverUrl")
+            && !isBlank(book.getCoverUrl())
+            && !book.getCoverUrl().equals(previousCoverUrl);
+
         validate(book);
         book.setUpdatedAt(Instant.now());
         Optional<Book> updated = repository.update(id, book);
 
         if (reEnrich) enricher.enrichBookAsync(id, book.getIsbn(), book.getCoverUrl());
+        if (replaceCover && updated.isPresent()) enricher.replaceCoverAsync(id, book.getCoverUrl());
         return updated;
     }
 

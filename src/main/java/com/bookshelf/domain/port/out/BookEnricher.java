@@ -19,6 +19,12 @@ public interface BookEnricher {
      */
     void enrichBookAsync(UUID bookId, String isbn, String coverUrl);
 
+    /**
+     * Downloads the cover at {@code coverUrl} in the background and, only if that works,
+     * replaces the book's current cover with it. A failed download keeps the old cover.
+     */
+    void replaceCoverAsync(UUID bookId, String coverUrl);
+
     /** Enriches many books one after another, rate-limited; returns how many were queued. */
     int reEnrichAll(List<Book> books);
 }

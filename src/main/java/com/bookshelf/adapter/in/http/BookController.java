@@ -319,6 +319,7 @@ public class BookController {
             Double seriesNumber = safeGetDouble(json, "seriesNumber");
 
             String previousIsbn = book.getIsbn();
+            String previousCoverUrl = book.getCoverUrl();
 
             // Partial update: only fields present in the JSON; explicit null clears
             if (json.has("title")) book.setTitle(getStringField(json, "title"));
@@ -335,12 +336,13 @@ public class BookController {
             if (json.has("startedAt")) book.setStartedAt(getStringField(json, "startedAt"));
             if (json.has("finishedAt")) book.setFinishedAt(getStringField(json, "finishedAt"));
             if (json.has("purchasedAt")) book.setPurchasedAt(getStringField(json, "purchasedAt"));
+            if (json.has("coverUrl")) book.setCoverUrl(getStringField(json, "coverUrl"));
             if (json.has("format")) book.setFormat(format);
             if (json.has("series")) book.setSeries(getStringField(json, "series"));
             if (json.has("seriesNumber")) book.setSeriesNumber(seriesNumber);
             if (readStatus != null) book.setReadStatus(readStatus);
 
-            bookService.update(id, book, previousIsbn, json.keySet());
+            bookService.update(id, book, previousIsbn, previousCoverUrl, json.keySet());
 
             return HttpResponse.ok(enrichBookJson(book).toString());
         } catch (BookValidationException | IllegalArgumentException e) {

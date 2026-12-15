@@ -379,7 +379,7 @@ The project includes a `.mcp.json` that Claude Code reads automatically:
   "mcpServers": {
     "bookshelf": {
       "type": "http",
-      "url": "http://localhost:8080/mcp",
+      "url": "http://127.0.0.1:8080/mcp",
       "headers": {
         "Authorization": "Bearer ${MCP_API_KEY:-}"
       }
@@ -388,7 +388,7 @@ The project includes a `.mcp.json` that Claude Code reads automatically:
 }
 ```
 
-If your server runs on a different port or host, update the URL accordingly.
+If your server runs on a different port or host, update the URL accordingly. Use `127.0.0.1` rather than `localhost`: Docker publishes the port on IPv4 loopback only, and a client that resolves `localhost` to `::1` first gets "connection refused".
 
 ### Available Tools
 
