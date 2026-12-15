@@ -819,6 +819,25 @@ body {
     border: 1px solid var(--gold-glow);
 }
 
+.badge-format {
+    background: var(--bg-card, transparent);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+}
+
+.book-series {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--gold-dim);
+    text-decoration: none;
+    margin-top: 0.1rem;
+}
+
+.book-series:hover {
+    color: var(--gold);
+    text-decoration: underline;
+}
+
 .badge-status {
     border: 1px solid;
 }

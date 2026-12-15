@@ -230,6 +230,15 @@
                 <button class="group-toggle" id="group-toggle" type="button">
                     Group by Author
                 </button>
+                <button class="group-toggle" id="group-series-toggle" type="button">
+                    Group by Series
+                </button>
+                <select id="format-filter" class="sort-select" aria-label="Filter by format">
+                    <option value="">Format: All</option>
+                    <option value="AUDIOBOOK">Audiobook</option>
+                    <option value="EBOOK">E-book</option>
+                    <option value="PRINT">Print</option>
+                </select>
                 <select id="sort-select" class="sort-select">
                     <option value="">Sort: Default</option>
                     <option value="title,asc">Title A–Z</option>
@@ -237,6 +246,7 @@
                     <option value="author,asc">Author A–Z</option>
                     <option value="rating,desc">Highest Rated</option>
                     <option value="created,desc">Recently Added</option>
+                    <option value="series,asc">Series</option>
                 </select>
                 <button
                     class="group-toggle"
@@ -318,6 +328,17 @@
                         type="button"
                         class="clear-tag-btn"
                         aria-label="Clear tag filter"
+                    >
+                        &#x2715;
+                    </button>
+                </div>
+                <div id="active-series-filter" class="active-tag-filter" hidden>
+                    Series: <strong id="active-series-label"></strong>
+                    <button
+                        id="clear-series-filter"
+                        type="button"
+                        class="clear-tag-btn"
+                        aria-label="Clear series filter"
                     >
                         &#x2715;
                     </button>
@@ -431,6 +452,24 @@
                     <div class="form-group">
                         <label for="edit-genre">Genre</label>
                         <input type="text" id="edit-genre" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-format">Format</label>
+                        <select id="edit-format">
+                            <option value="">Not set</option>
+                            <option value="AUDIOBOOK">Audiobook</option>
+                            <option value="EBOOK">E-book</option>
+                            <option value="PRINT">Print</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-series">Series</label>
+                        <input type="text" id="edit-series" list="series-names" maxlength="200" autocomplete="off" />
+                        <datalist id="series-names"></datalist>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-series-number">Series number</label>
+                        <input type="number" id="edit-series-number" step="0.01" min="0" max="9999" />
                     </div>
                     <div class="form-group">
                         <label>Rating</label>
