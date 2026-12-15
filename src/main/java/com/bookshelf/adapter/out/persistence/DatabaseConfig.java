@@ -153,6 +153,32 @@ public class DatabaseConfig {
             throw new RuntimeException("Failed to run series migration", e);
         }
 
+        // Known books per series (out or announced), for purchase suggestions
+        try (Connection conn = dataSource.getConnection();
+             Statement stmt = conn.createStatement()) {
+            stmt.execute(
+                """
+                CREATE TABLE IF NOT EXISTS series_book (
+                    id           UUID PRIMARY KEY,
+                    series_key   VARCHAR(200) NOT NULL,
+                    series_name  VARCHAR(200) NOT NULL,
+                    number       NUMERIC(6,2) NOT NULL,
+                    title        VARCHAR(500),
+                    release_date DATE,
+                    release_note VARCHAR(200),
+                    url          VARCHAR(2048),
+                    cover_url    VARCHAR(2048),
+                    cover_data   BYTEA,
+                    created_at   TIMESTAMP NOT NULL DEFAULT NOW(),
+                    updated_at   TIMESTAMP NOT NULL DEFAULT NOW()
+                );
+                """
+            );
+            stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_series_book_key_number ON series_book(series_key, number)");
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to run series_book migration", e);
+        }
+
         // Half-star ratings migration: double existing ratings from 1-5 to 2-10 scale
         // Guarded by column type check so it's idempotent (only runs once)
         try (Connection conn = dataSource.getConnection();
