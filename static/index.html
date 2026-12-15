@@ -256,6 +256,15 @@
                 >
                     Stats
                 </button>
+                <button
+                    class="group-toggle"
+                    id="series-toggle"
+                    type="button"
+                    aria-pressed="false"
+                    title="Series overview"
+                >
+                    Series
+                </button>
                 <div class="toolbar-menu-wrap">
                     <button
                         class="group-toggle"
@@ -319,6 +328,13 @@
                         <div class="stat-card" id="stat-authors"></div>
                         <div class="stat-card" id="stat-recent"></div>
                     </div>
+                </div>
+                <div id="series-panel" class="series-panel" hidden>
+                    <div class="series-controls">
+                        <input type="search" id="series-filter" placeholder="Filter series..." autocomplete="off" aria-label="Filter series" />
+                        <label class="series-active-label"><input type="checkbox" id="series-active-only" checked /> Active only</label>
+                    </div>
+                    <div id="series-list"></div>
                 </div>
                 <div id="shelf-stats-bar" class="shelf-stats-bar" hidden></div>
                 <div id="active-tag-filter" class="active-tag-filter" hidden>
@@ -628,6 +644,42 @@
                     ></p>
                     <p id="scanner-error" class="scanner-error" hidden></p>
                 </div>
+            </div>
+        </div>
+
+        <!-- Series Edit Modal -->
+        <div id="series-edit-dialog" class="modal-overlay" hidden>
+            <div class="modal shelf-modal-dialog">
+                <div class="modal-header">
+                    <h2>Edit series</h2>
+                    <button class="modal-close" id="series-edit-close" type="button" aria-label="Close">&times;</button>
+                </div>
+                <form id="series-edit-form" class="modal-form">
+                    <div class="form-group">
+                        <label for="series-edit-name">Name</label>
+                        <input type="text" id="series-edit-name" maxlength="200" autocomplete="off" required />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-edit-latest">Latest released</label>
+                        <input type="text" id="series-edit-latest" maxlength="500" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-edit-upcoming">Upcoming</label>
+                        <input type="text" id="series-edit-upcoming" maxlength="500" autocomplete="off" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-edit-checked">Checked</label>
+                        <input type="date" id="series-edit-checked" />
+                    </div>
+                    <div class="form-group">
+                        <label for="series-edit-notes">Notes</label>
+                        <textarea id="series-edit-notes" rows="3" maxlength="2000"></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn-cancel" id="series-edit-cancel">Cancel</button>
+                        <button type="submit" class="btn-save" id="series-edit-save">Save</button>
+                    </div>
+                </form>
             </div>
         </div>
 

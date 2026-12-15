@@ -2621,3 +2621,74 @@ body {
 .toast-action:hover {
     background: var(--gold-subtle);
 }
+
+/* ---- Series Overview ---- */
+
+.series-panel {
+    margin: 0 0 1.75rem;
+    padding-bottom: 1.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.series-controls {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.series-controls input[type="search"] {
+    flex: 1;
+    max-width: 20rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    color: inherit;
+}
+
+.series-active-label {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.series-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.series-table th,
+.series-table td {
+    text-align: left;
+    padding: 0.5rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.series-checked {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.series-name-link,
+.series-edit-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.series-name-link {
+    text-align: left;
+    text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+    .series-table th:nth-child(3),
+    .series-table td:nth-child(3) {
+        display: none;
+    }
+}

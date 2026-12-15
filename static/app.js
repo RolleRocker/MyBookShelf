@@ -2524,7 +2524,9 @@ document.addEventListener("keydown", (e) => {
     } else if (!shelfModal.hidden) closeShelfModal();
     else if (!scannerModal.hidden) closeScanner();
     else if (!editModal.hidden) closeEditModal();
+    else if (!document.getElementById("series-edit-dialog").hidden) closeSeriesEdit();
     else if (!document.getElementById("stats-panel").hidden) toggleStats();
+    else if (!document.getElementById("series-panel").hidden) toggleSeries();
   }
 });
 
@@ -2743,6 +2745,148 @@ document.getElementById("import-modal")?.addEventListener("click", (e) => {
   if (e.target === e.currentTarget) e.currentTarget.hidden = true;
 });
 
+// ---- Series Overview ----
+let seriesData = [];
+const seriesPanel = document.getElementById("series-panel");
+const seriesEditDialog = document.getElementById("series-edit-dialog");
+let seriesEditing = null;
+
+document.getElementById("series-toggle")?.addEventListener("click", toggleSeries);
+document.getElementById("series-filter")?.addEventListener("input", renderSeriesPanel);
+document.getElementById("series-active-only")?.addEventListener("change", loadSeries);
+document.getElementById("series-edit-close")?.addEventListener("click", closeSeriesEdit);
+document.getElementById("series-edit-cancel")?.addEventListener("click", closeSeriesEdit);
+seriesEditDialog?.addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeSeriesEdit();
+});
+document.getElementById("series-edit-form")?.addEventListener("submit", submitSeriesEdit);
+
+function toggleSeries() {
+  const opening = seriesPanel.hidden;
+  if (opening && !document.getElementById("stats-panel").hidden) toggleStats();
+  seriesPanel.hidden = !opening;
+  const btn = document.getElementById("series-toggle");
+  btn?.classList.toggle("active", opening);
+  btn?.setAttribute("aria-pressed", String(opening));
+  if (opening) loadSeries();
+}
+
+async function loadSeries() {
+  const list = document.getElementById("series-list");
+  const activeOnly = document.getElementById("series-active-only").checked;
+  try {
+    seriesData = (await apiGet(activeOnly ? "/series?status=active" : "/series")) || [];
+    renderSeriesPanel();
+  } catch {
+    list.textContent = "Failed to load series.";
+  }
+}
+
+function seriesCell(...lines) {
+  const td = document.createElement("td");
+  for (const line of lines) {
+    if (line === null) continue;
+    const d = document.createElement("div");
+    if (typeof line === "string") d.textContent = line;
+    else { d.className = line.cls; d.textContent = line.text; }
+    td.appendChild(d);
+  }
+  return td;
+}
+
+function renderSeriesPanel() {
+  const list = document.getElementById("series-list");
+  list.textContent = "";
+  const q = document.getElementById("series-filter").value.trim().toLowerCase();
+  const rows = seriesData.filter((s) => !q || s.name.toLowerCase().includes(q));
+  if (rows.length === 0) {
+    const p = document.createElement("p");
+    p.className = "stat-empty";
+    p.textContent = seriesData.length === 0
+      ? "No series yet. Add a series to a book to see it here."
+      : "No series match the filter.";
+    list.appendChild(p);
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "series-table";
+  const head = table.createTHead().insertRow();
+  for (const t of ["Series", "In your library", "Latest released", "Upcoming", ""]) {
+    const th = document.createElement("th");
+    th.textContent = t;
+    head.appendChild(th);
+  }
+  const body = table.createTBody();
+  for (const s of rows) {
+    const tr = body.insertRow();
+    const nameTd = document.createElement("td");
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "series-name-link";
+    link.textContent = s.name;
+    link.addEventListener("click", () => {
+      toggleSeries();
+      setSeriesFilter(s.name);
+    });
+    nameTd.appendChild(link);
+    tr.appendChild(nameTd);
+    tr.appendChild(seriesCell(s.statusText || "\u2014"));
+    const checked = s.checkedAt ? { cls: "series-checked", text: "checked " + s.checkedAt } : null;
+    tr.appendChild(seriesCell(s.latestReleased || "\u2014", checked));
+    tr.appendChild(seriesCell(s.upcoming || "\u2014", checked));
+    const actTd = document.createElement("td");
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "series-edit-btn";
+    edit.textContent = "\u270E";
+    edit.title = "Edit series";
+    edit.setAttribute("aria-label", "Edit series " + s.name);
+    edit.addEventListener("click", () => openSeriesEdit(s));
+    actTd.appendChild(edit);
+    tr.appendChild(actTd);
+  }
+  list.appendChild(table);
+}
+
+function openSeriesEdit(s) {
+  seriesEditing = s;
+  document.getElementById("series-edit-name").value = s.name;
+  document.getElementById("series-edit-latest").value = s.latestReleased || "";
+  document.getElementById("series-edit-upcoming").value = s.upcoming || "";
+  document.getElementById("series-edit-checked").value =
+    s.checkedAt || new Date().toISOString().slice(0, 10);
+  document.getElementById("series-edit-notes").value = s.notes || "";
+  seriesEditDialog.hidden = false;
+  document.getElementById("series-edit-latest").focus();
+}
+
+function closeSeriesEdit() {
+  seriesEditDialog.hidden = true;
+  seriesEditing = null;
+}
+
+async function submitSeriesEdit(e) {
+  e.preventDefault();
+  if (!seriesEditing) return;
+  const val = (id) => document.getElementById(id).value.trim() || null;
+  const body = {
+    latestReleased: val("series-edit-latest"),
+    upcoming: val("series-edit-upcoming"),
+    checkedAt: val("series-edit-checked"),
+    notes: val("series-edit-notes"),
+  };
+  const newName = document.getElementById("series-edit-name").value.trim();
+  if (newName && newName !== seriesEditing.name) body.name = newName;
+  try {
+    await apiPut("/series?name=" + encodeURIComponent(seriesEditing.name), body);
+    closeSeriesEdit();
+    showToast("Series saved");
+    await loadSeries();
+  } catch (err) {
+    showToast(err.message || "Failed to save series", "error");
+  }
+}
+
 // ---- Stats Dashboard ----
 document.getElementById("stats-toggle")?.addEventListener("click", toggleStats);
 
@@ -2750,6 +2894,7 @@ async function toggleStats() {
   const panel = document.getElementById("stats-panel");
   if (!panel) return;
   const isHidden = panel.hidden;
+  if (isHidden && !document.getElementById("series-panel").hidden) toggleSeries();
   panel.hidden = !isHidden;
   const statsBtn = document.getElementById("stats-toggle");
   statsBtn?.classList.toggle("active", isHidden);
