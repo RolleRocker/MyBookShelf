@@ -2757,6 +2757,7 @@ let seriesData = [];
 const seriesPanel = document.getElementById("series-panel");
 const seriesEditDialog = document.getElementById("series-edit-dialog");
 let seriesEditing = null;
+let seriesEditPrefilledChecked = null;
 let seriesEditInitial = null; // form values as opened, to send only what the user changed
 
 document.getElementById("series-toggle")?.addEventListener("click", toggleSeries);
@@ -2873,9 +2874,10 @@ function openSeriesEdit(s) {
   seriesEditInitial = {
     latestReleased: s.latestReleased || null,
     upcoming: s.upcoming || null,
-    checkedAt: s.checkedAt || localToday,
+    checkedAt: s.checkedAt || null,
     notes: s.notes || null,
   };
+  seriesEditPrefilledChecked = s.checkedAt || localToday;
   seriesEditDialog.hidden = false;
   document.getElementById("series-edit-latest").focus();
 }
@@ -2902,6 +2904,12 @@ async function submitSeriesEdit(e) {
   for (const key of Object.keys(form)) {
     if (form[key] !== seriesEditInitial[key]) body[key] = form[key];
   }
+  // A pure rename (or untouched prefilled date) must not stamp a check date.
+  const onlyDatePrefill =
+    Object.keys(body).length === 1 &&
+    body.checkedAt === seriesEditPrefilledChecked &&
+    seriesEditInitial.checkedAt === null;
+  if (onlyDatePrefill) delete body.checkedAt;
   const oldName = seriesEditing.name;
   const newName = document.getElementById("series-edit-name").value.trim();
   const renamed = newName && newName !== oldName;
