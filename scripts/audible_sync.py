@@ -24,6 +24,11 @@ by the "Narrator: ..." tag):
 Export entries with no library book are created (AUDIOBOOK, series, narrator tag,
 cover URL, purchase date). Library audiobooks missing from the export are only reported.
 
+Series shelves: a shelf whose name equals a series name (case and surrounding spaces
+ignored) gets every library book of that series that is not on it yet, and is then put
+back in series order (books that are not in the series keep their place at the end).
+Books are never removed from a shelf, and a shelf nothing was added to is not reordered.
+
 Run with:  python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]
 """
 import argparse
@@ -73,6 +78,68 @@ def narrator_tag(entry):
 
 def norm(title):
     return (title or "").strip().lower()
+
+
+def series_key(name):
+    return (name or "").strip().lower()
+
+
+def series_order(b):
+    n = b.get("seriesNumber")
+    return (n is None, n or 0, norm(b.get("title")))
+
+
+def sync_series_shelves(base, apply, pending=()):
+    """Adds missing series books to series shelves; returns how many were (or would be) added.
+
+    pending: series names of books that a dry run would create, reported but not added.
+    """
+    status, shelves = call(base, "GET", "/shelves")
+    if status != 200:
+        print("  GET /shelves failed:", status, shelves)
+        return 0
+    status, books = call(base, "GET", "/books")
+    if status != 200:
+        print("  GET /books failed:", status, books)
+        return 0
+    by_series = {}
+    for b in books:
+        if b.get("series"):
+            by_series.setdefault(series_key(b["series"]), []).append(b)
+    added_total = 0
+    for summary in shelves:
+        key = series_key(summary["name"])
+        series_books = by_series.get(key)
+        if not series_books:
+            continue
+        status, shelf = call(base, "GET", "/shelves/" + summary["id"])
+        if status != 200:
+            print("  GET shelf failed:", summary["name"], status, shelf)
+            continue
+        on_shelf = [b["id"] for b in shelf.get("books") or []]
+        missing = [b for b in sorted(series_books, key=series_order) if b["id"] not in on_shelf]
+        coming = sum(1 for p in pending if series_key(p) == key)
+        if not missing and not coming:
+            continue
+        print(f"  shelf {summary['name']}: +{len(missing)} existing"
+              + (f", +{coming} new after --apply" if coming else ""),
+              [b["title"][:40] for b in missing][:5])
+        added_total += len(missing) + coming
+        if not apply or not missing:
+            continue
+        for b in missing:
+            s, r = call(base, "POST", f"/shelves/{summary['id']}/books", {"bookId": b["id"]})
+            if s not in (200, 201):
+                print("    add failed", b["title"][:40], s, r)
+        status, shelf = call(base, "GET", "/shelves/" + summary["id"])
+        series_ids = {b["id"] for b in series_books}
+        current = shelf.get("books") or []
+        order = [b["id"] for b in sorted((b for b in current if b["id"] in series_ids), key=series_order)]
+        order += [b["id"] for b in current if b["id"] not in series_ids]
+        s, r = call(base, "PUT", f"/shelves/{summary['id']}/books/reorder", {"order": order})
+        if s != 200:
+            print("    reorder failed", s, r)
+    return added_total
 
 
 def main():
@@ -142,6 +209,9 @@ def main():
         print("  not in export (returned? added by hand?):", (t or "")[:60])
 
     if not args.apply:
+        pending = [SERIES.match(e.get("series") or "") for e, _, _ in creates]
+        n = sync_series_shelves(args.base, False, [m.group(1) for m in pending if m])
+        print(f"series shelves: {n} books to add")
         print("\nDry run: nothing written. Re-run with --apply.")
         return
 
@@ -170,6 +240,7 @@ def main():
             failed += 1
             print("  POST failed", e["title"][:40], s, r)
     print(f"applied: {len(updates)} updates, {len(creates)} new books, {failed} failed")
+    print(f"series shelves: {sync_series_shelves(args.base, True)} books added")
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
 - `Book.purchasedAt` (YYYY-MM-DD, not in the future, null = unknown/not bought). Filled from Audible purchase history; `GET /books?sort=purchased,desc` keeps undated books last; `/suggestions` groups carry `lastPurchasedAt`
 - Audible imports use subject-tag conventions: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought (no `purchasedAt`). Cards with the `Audible Plus` tag get the violet `plus-title` style. Keep UI text and data in English
-- Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (dry run by default, idempotent). The docstring says how to produce both inputs in the browser
+- Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (dry run by default, idempotent; also fills shelves named after a series with that series' books, in series order). The docstring says how to produce both inputs in the browser
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 
 ### `GET /books` behavior
