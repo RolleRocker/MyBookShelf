@@ -342,9 +342,12 @@ public class BookController {
             if (json.has("seriesNumber")) book.setSeriesNumber(seriesNumber);
             if (readStatus != null) book.setReadStatus(readStatus);
 
-            bookService.update(id, book, previousIsbn, previousCoverUrl, json.keySet());
+            // The stored row, so fields changed concurrently by enrichment or another client show up
+            Book stored = bookService.update(id, book, previousIsbn, previousCoverUrl, json.keySet())
+                .orElse(null);
+            if (stored == null) return HttpResponse.notFound("Book not found");
 
-            return HttpResponse.ok(enrichBookJson(book).toString());
+            return HttpResponse.ok(enrichBookJson(stored).toString());
         } catch (BookValidationException | IllegalArgumentException e) {
             return HttpResponse.badRequest(e.getMessage());
         } catch (RuntimeException e) {
@@ -388,15 +391,9 @@ public class BookController {
             UUID id = ControllerUtils.parseUuid(request.getPathParams().get("id"));
             if (id == null) return HttpResponse.notFound("Book not found");
 
-            var bookOpt = repository.findById(id);
-            if (bookOpt.isEmpty() || bookOpt.get().getCoverData() == null) {
-                return HttpResponse.notFound("Cover not available");
-            }
-
-            return HttpResponse.binary(
-                bookOpt.get().getCoverData(),
-                "image/jpeg"
-            );
+            return repository.findCover(id)
+                .map(cover -> HttpResponse.binary(cover, "image/jpeg"))
+                .orElseGet(() -> HttpResponse.notFound("Cover not available"));
         } catch (RuntimeException e) {
             logger.error("Error in handleGetCover", e);
             return HttpResponse.internalServerError("Internal server error");

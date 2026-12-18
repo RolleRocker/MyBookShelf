@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,6 +63,13 @@ public class InMemoryBookRepository implements BookRepository {
     }
 
     @Override
+    public Optional<byte[]> findCover(UUID id) {
+        Book book = store.get(id);
+        if (book == null || !book.hasCover()) return Optional.empty();
+        return Optional.of(book.getCoverData());
+    }
+
+    @Override
     public Optional<Book> findByIsbn(String isbn) {
         if (isbn == null) return Optional.empty();
         return store.values().stream()
@@ -76,14 +84,42 @@ public class InMemoryBookRepository implements BookRepository {
     }
 
     @Override
-    public Optional<Book> update(UUID id, Book updates) {
-        // NOTE: This works because BookController mutates the existing object in-place
-        // before calling update(). The `updates` param IS the same reference as store.get(id).
-        // A proper implementation would merge fields, but this is test-only code.
-        Book existing = store.get(id);
-        if (existing == null) return Optional.empty();
-        store.put(id, updates);
-        return Optional.of(updates);
+    public Optional<Book> update(UUID id, Book book, Set<String> fields) {
+        Book stored = store.get(id);
+        if (stored == null) return Optional.empty();
+        // Callers usually pass the stored object itself (findById returns it), in which case
+        // the fields are already in place; otherwise copy only the named ones, like the Jdbc version.
+        if (book != stored) {
+            for (String f : fields) copyField(f, book, stored);
+        }
+        stored.setUpdatedAt(book.getUpdatedAt() != null ? book.getUpdatedAt() : Instant.now());
+        return Optional.of(stored);
+    }
+
+    private static void copyField(String field, Book from, Book to) {
+        switch (field) {
+            case "title" -> to.setTitle(from.getTitle());
+            case "author" -> to.setAuthor(from.getAuthor());
+            case "genre" -> to.setGenre(from.getGenre());
+            case "rating" -> to.setRating(from.getRating());
+            case "isbn" -> to.setIsbn(from.getIsbn());
+            case "publisher" -> to.setPublisher(from.getPublisher());
+            case "publishDate" -> to.setPublishDate(from.getPublishDate());
+            case "pageCount" -> to.setPageCount(from.getPageCount());
+            case "subjects" -> to.setSubjects(from.getSubjects());
+            case "readStatus" -> to.setReadStatus(from.getReadStatus());
+            case "coverData" -> to.setCoverData(from.getCoverData());
+            case "coverUrl" -> to.setCoverUrl(from.getCoverUrl());
+            case "readingProgress" -> to.setReadingProgress(from.getReadingProgress());
+            case "review" -> to.setReview(from.getReview());
+            case "startedAt" -> to.setStartedAt(from.getStartedAt());
+            case "finishedAt" -> to.setFinishedAt(from.getFinishedAt());
+            case "purchasedAt" -> to.setPurchasedAt(from.getPurchasedAt());
+            case "format" -> to.setFormat(from.getFormat());
+            case "series" -> to.setSeries(from.getSeries());
+            case "seriesNumber" -> to.setSeriesNumber(from.getSeriesNumber());
+            default -> { }
+        }
     }
 
     @Override

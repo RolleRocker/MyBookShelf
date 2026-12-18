@@ -231,10 +231,9 @@ public class SeriesBookService {
         return best;
     }
 
-    /** Relies on findAll loading cover data (coverData is transient and set by the repositories). */
     private static UUID coverBook(List<Book> owned) {
         return owned.stream()
-                .filter(b -> b.getSeriesNumber() != null && b.getCoverData() != null && b.getCoverData().length > 0)
+                .filter(b -> b.getSeriesNumber() != null && b.hasCover())
                 .max(Comparator.comparingDouble(Book::getSeriesNumber))
                 .map(Book::getId).orElse(null);
     }

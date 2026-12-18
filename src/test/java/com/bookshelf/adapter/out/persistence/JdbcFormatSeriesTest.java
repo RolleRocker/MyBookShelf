@@ -122,7 +122,7 @@ class JdbcFormatSeriesTest {
         books.save(b);
         assertEquals("2020-02-29", books.findById(b.getId()).orElseThrow().getPurchasedAt());
         b.setPurchasedAt(null);
-        books.update(b.getId(), b);
+        books.update(b.getId(), b, Set.of("purchasedAt"));
         assertNull(books.findById(b.getId()).orElseThrow().getPurchasedAt());
     }
 
@@ -163,7 +163,7 @@ class JdbcFormatSeriesTest {
         b.setFormat(BookFormat.EBOOK);
         b.setSeries("Arcane");
         b.setSeriesNumber(2.0);
-        assertTrue(books.update(b.getId(), b).isPresent());
+        assertTrue(books.update(b.getId(), b, Set.of("format", "series", "seriesNumber")).isPresent());
         Book r = books.findById(b.getId()).orElseThrow();
         assertEquals(BookFormat.EBOOK, r.getFormat());
         assertEquals("Arcane", r.getSeries());
@@ -172,11 +172,70 @@ class JdbcFormatSeriesTest {
         b.setFormat(null);
         b.setSeries(null);
         b.setSeriesNumber(null);
-        books.update(b.getId(), b);
+        books.update(b.getId(), b, Set.of("format", "series", "seriesNumber"));
         r = books.findById(b.getId()).orElseThrow();
         assertNull(r.getFormat());
         assertNull(r.getSeries());
         assertNull(r.getSeriesNumber());
+    }
+
+    @Test
+    void listQueriesSkipCoverBytesButReportHasCover() {
+        Book covered = book("Covered", BookFormat.PRINT, "S", 1.0);
+        covered.setCoverData(new byte[] {1, 2, 3});
+        Book bare = book("Bare", BookFormat.PRINT, "S", 2.0);
+        books.save(covered);
+        books.save(bare);
+
+        for (List<Book> list : List.of(books.findAll(), books.findBySearch("a"), books.findByReadStatus(ReadStatus.WANT_TO_READ))) {
+            for (Book b : list) {
+                assertNull(b.getCoverData(), "list query loaded cover bytes for " + b.getTitle());
+                assertEquals(b.getId().equals(covered.getId()), b.hasCover(), b.getTitle());
+            }
+        }
+        assertArrayEquals(new byte[] {1, 2, 3}, books.findCover(covered.getId()).orElseThrow());
+        assertTrue(books.findCover(bare.getId()).isEmpty());
+        assertTrue(books.findCover(UUID.randomUUID()).isEmpty());
+    }
+
+    @Test
+    void updateWritesOnlyTheNamedFieldsSoConcurrentChangesSurvive() {
+        Book b = book(null, BookFormat.AUDIOBOOK, "S", 1.0);
+        b.setIsbn("9780441172719");
+        books.save(b);
+
+        // A PUT reads the book, then enrichment and another edit land before it writes back.
+        Book stale = books.findById(b.getId()).orElseThrow();
+        books.applyMetadata(b.getId(), null, new byte[] {7, 7, 7});
+        Book other = books.findById(b.getId()).orElseThrow();
+        other.setReview("from another tab");
+        books.update(b.getId(), other, Set.of("review"));
+
+        stale.setRating(9);
+        Book result = books.update(b.getId(), stale, Set.of("rating")).orElseThrow();
+
+        Book r = books.findById(b.getId()).orElseThrow();
+        assertEquals(9, r.getRating());
+        assertEquals("from another tab", r.getReview());
+        assertArrayEquals(new byte[] {7, 7, 7}, r.getCoverData());
+        assertEquals("from another tab", result.getReview(), "update returns the stored row");
+        assertTrue(result.hasCover());
+    }
+
+    @Test
+    void updateCanClearTheCoverWhenAskedTo() {
+        Book b = book("Covered", BookFormat.PRINT, "S", 1.0);
+        b.setCoverData(new byte[] {1});
+        books.save(b);
+        b.setCoverData(null);
+        books.update(b.getId(), b, Set.of("coverData"));
+        assertTrue(books.findCover(b.getId()).isEmpty());
+    }
+
+    @Test
+    void updateOfAMissingBookIsEmpty() {
+        Book b = book("Ghost", BookFormat.PRINT, null, null);
+        assertTrue(books.update(b.getId(), b, Set.of("title")).isEmpty());
     }
 
     @Test
@@ -194,7 +253,7 @@ class JdbcFormatSeriesTest {
         Book loaded = books.findAll().get(0);
         loaded.setSeries("New");
         loaded.setUpdatedAt(Instant.now());
-        books.update(loaded.getId(), loaded);
+        books.update(loaded.getId(), loaded, Set.of("series"));
 
         Book r = books.findById(b.getId()).orElseThrow();
         assertEquals("New", r.getSeries());

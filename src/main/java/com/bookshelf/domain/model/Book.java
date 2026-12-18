@@ -31,6 +31,8 @@ public class Book {
     private ReadStatus readStatus;
     // Covers & metadata
     private transient byte[] coverData;
+    /** Set by list queries, which leave the cover bytes out: true if the book has a stored cover. */
+    private transient boolean hasCover;
     private String coverUrl;
     private Instant createdAt;
     private transient Instant updatedAt;
@@ -72,6 +74,10 @@ public class Book {
 
     public byte[] getCoverData() { return coverData; }
     public void setCoverData(byte[] coverData) { this.coverData = coverData; }
+
+    /** True if a cover is stored, whether or not this object carries its bytes. */
+    public boolean hasCover() { return hasCover || (coverData != null && coverData.length > 0); }
+    public void setHasCover(boolean hasCover) { this.hasCover = hasCover; }
 
     public String getCoverUrl() { return coverUrl; }
     public void setCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
