@@ -133,10 +133,9 @@ public class SeriesService {
     private void renameBooks(List<Book> group, String newName) {
         Instant now = Instant.now();
         for (Book b : group) {
-            // The repositories write the whole object, so changing the one field keeps everything else.
             b.setSeries(newName);
             b.setUpdatedAt(now);
-            books.update(b.getId(), b);
+            books.update(b.getId(), b, java.util.Set.of("series"));
         }
     }
 

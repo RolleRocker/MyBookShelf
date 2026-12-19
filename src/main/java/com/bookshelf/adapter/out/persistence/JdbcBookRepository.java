@@ -11,7 +11,9 @@ import java.sql.*;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public class JdbcBookRepository implements BookRepository {
@@ -19,13 +21,23 @@ public class JdbcBookRepository implements BookRepository {
     private final DataSource dataSource;
     private final Gson gson = new Gson(); // subjects column: JSON array of strings
 
+    /**
+     * Every column except {@code cover_data}, plus {@code has_cover}. Covers are about 50 KB
+     * each, so loading them for every book on every list would move tens of MB per request.
+     */
+    static final String LIST_COLUMNS = """
+            id, title, author, genre, rating, isbn, publisher, publish_date, page_count, subjects,
+            read_status, cover_url, reading_progress, review, started_at, finished_at, purchased_at,
+            format, series, series_number, created_at, updated_at,
+            (cover_data IS NOT NULL AND octet_length(cover_data) > 0) AS has_cover""";
+
     public JdbcBookRepository(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
     @Override
     public List<Book> findAll() {
-        String sql = "SELECT * FROM books ORDER BY created_at ASC";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books ORDER BY created_at ASC";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql);
              ResultSet rs = stmt.executeQuery()) {
@@ -41,7 +53,7 @@ public class JdbcBookRepository implements BookRepository {
 
     @Override
     public List<Book> findByGenre(String genre) {
-        String sql = "SELECT * FROM books WHERE LOWER(genre) = LOWER(?) ORDER BY created_at ASC";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books WHERE LOWER(genre) = LOWER(?) ORDER BY created_at ASC";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, genre);
@@ -59,7 +71,7 @@ public class JdbcBookRepository implements BookRepository {
 
     @Override
     public List<Book> findByReadStatus(ReadStatus readStatus) {
-        String sql = "SELECT * FROM books WHERE read_status = ? ORDER BY created_at ASC";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books WHERE read_status = ? ORDER BY created_at ASC";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, readStatus.name());
@@ -81,7 +93,7 @@ public class JdbcBookRepository implements BookRepository {
 
     @Override
     public List<Book> findBySearch(String query) {
-        String sql = "SELECT * FROM books WHERE LOWER(title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(author) LIKE LOWER(?) ESCAPE '\\' ORDER BY created_at ASC";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books WHERE LOWER(title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(author) LIKE LOWER(?) ESCAPE '\\' ORDER BY created_at ASC";
         String pattern = "%" + escapeLike(query) + "%";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -99,7 +111,7 @@ public class JdbcBookRepository implements BookRepository {
 
     @Override
     public List<Book> findBySubject(String subject) {
-        String sql = "SELECT * FROM books WHERE LOWER(subjects) LIKE LOWER(?) ESCAPE '\\' ORDER BY created_at ASC";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books WHERE LOWER(subjects) LIKE LOWER(?) ESCAPE '\\' ORDER BY created_at ASC";
         String pattern = "%" + escapeLike(subject) + "%";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -134,7 +146,7 @@ public class JdbcBookRepository implements BookRepository {
     @Override
     public Optional<Book> findByIsbn(String isbn) {
         if (isbn == null) return Optional.empty();
-        String sql = "SELECT * FROM books WHERE isbn = ? ORDER BY created_at ASC LIMIT 1";
+        String sql = "SELECT " + LIST_COLUMNS + " FROM books WHERE isbn = ? ORDER BY created_at ASC LIMIT 1";
         try (Connection conn = dataSource.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, isbn);
@@ -188,42 +200,77 @@ public class JdbcBookRepository implements BookRepository {
         }
     }
 
+    @FunctionalInterface
+    private interface Binder {
+        void bind(PreparedStatement stmt, int index, Book book) throws SQLException;
+    }
+
+    private record Column(String name, Binder binder) {}
+
+    /** Book property name -> column, for {@link #update}. The only source of column names in its SQL. */
+    private final Map<String, Column> updatableColumns = Map.ofEntries(
+        Map.entry("title", new Column("title", (st, i, b) -> st.setString(i, b.getTitle()))),
+        Map.entry("author", new Column("author", (st, i, b) -> st.setString(i, b.getAuthor()))),
+        Map.entry("genre", new Column("genre", (st, i, b) -> st.setString(i, b.getGenre()))),
+        Map.entry("rating", new Column("rating", (st, i, b) -> setNullableInt(st, i, b.getRating()))),
+        Map.entry("isbn", new Column("isbn", (st, i, b) -> st.setString(i, b.getIsbn()))),
+        Map.entry("publisher", new Column("publisher", (st, i, b) -> st.setString(i, b.getPublisher()))),
+        Map.entry("publishDate", new Column("publish_date", (st, i, b) -> st.setString(i, b.getPublishDate()))),
+        Map.entry("pageCount", new Column("page_count", (st, i, b) -> setNullableInt(st, i, b.getPageCount()))),
+        Map.entry("subjects", new Column("subjects", (st, i, b) ->
+            st.setString(i, b.getSubjects() != null ? gson.toJson(b.getSubjects()) : null))),
+        Map.entry("readStatus", new Column("read_status", (st, i, b) -> st.setString(i, b.getReadStatus().name()))),
+        Map.entry("coverData", new Column("cover_data", (st, i, b) -> st.setBytes(i, b.getCoverData()))),
+        Map.entry("coverUrl", new Column("cover_url", (st, i, b) -> st.setString(i, b.getCoverUrl()))),
+        Map.entry("readingProgress", new Column("reading_progress", (st, i, b) -> setNullableInt(st, i, b.getReadingProgress()))),
+        Map.entry("review", new Column("review", (st, i, b) -> st.setString(i, b.getReview()))),
+        Map.entry("startedAt", new Column("started_at", (st, i, b) -> setNullableDate(st, i, b.getStartedAt()))),
+        Map.entry("finishedAt", new Column("finished_at", (st, i, b) -> setNullableDate(st, i, b.getFinishedAt()))),
+        Map.entry("purchasedAt", new Column("purchased_at", (st, i, b) -> setNullableDate(st, i, b.getPurchasedAt()))),
+        Map.entry("format", new Column("format", (st, i, b) ->
+            st.setString(i, b.getFormat() != null ? b.getFormat().name() : null))),
+        Map.entry("series", new Column("series", (st, i, b) -> st.setString(i, b.getSeries()))),
+        Map.entry("seriesNumber", new Column("series_number", (st, i, b) -> {
+            if (b.getSeriesNumber() != null) st.setObject(i, java.math.BigDecimal.valueOf(b.getSeriesNumber()));
+            else st.setNull(i, Types.NUMERIC);
+        }))
+    );
+
     @Override
-    public Optional<Book> update(UUID id, Book book) {
-        String sql = """
-                UPDATE books SET title = ?, author = ?, genre = ?, rating = ?, isbn = ?,
-                    publisher = ?, publish_date = ?, page_count = ?, subjects = ?,
-                    read_status = ?, cover_data = ?, cover_url = ?, reading_progress = ?,
-                    review = ?, started_at = ?, finished_at = ?, updated_at = ?,
-                    format = ?, series = ?, series_number = ?, purchased_at = ?
-                WHERE id = ?
-                """;
+    public Optional<Book> update(UUID id, Book book, Set<String> fields) {
+        // Sorted for a stable statement text; the names come from updatableColumns, never from input
+        List<Column> columns = fields.stream().sorted()
+            .map(updatableColumns::get).filter(java.util.Objects::nonNull).toList();
+        StringBuilder sql = new StringBuilder("UPDATE books SET ");
+        for (Column c : columns) sql.append(c.name()).append(" = ?, ");
+        sql.append("updated_at = ? WHERE id = ? RETURNING ").append(LIST_COLUMNS);
+
+        Instant updatedAt = book.getUpdatedAt() != null ? book.getUpdatedAt() : Instant.now();
         try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setString(1, book.getTitle());
-            stmt.setString(2, book.getAuthor());
-            stmt.setString(3, book.getGenre());
-            setNullableInt(stmt, 4, book.getRating());
-            stmt.setString(5, book.getIsbn());
-            stmt.setString(6, book.getPublisher());
-            stmt.setString(7, book.getPublishDate());
-            setNullableInt(stmt, 8, book.getPageCount());
-            stmt.setString(9, book.getSubjects() != null ? gson.toJson(book.getSubjects()) : null);
-            stmt.setString(10, book.getReadStatus().name());
-            stmt.setBytes(11, book.getCoverData());
-            stmt.setString(12, book.getCoverUrl());
-            setNullableInt(stmt, 13, book.getReadingProgress());
-            stmt.setString(14, book.getReview());
-            setNullableDate(stmt, 15, book.getStartedAt());
-            setNullableDate(stmt, 16, book.getFinishedAt());
-            stmt.setTimestamp(17, Timestamp.from(book.getUpdatedAt()));
-            setFormatAndSeries(stmt, 18, book);
-            setNullableDate(stmt, 21, book.getPurchasedAt());
-            stmt.setObject(22, id);
-            int rows = stmt.executeUpdate();
-            return rows > 0 ? Optional.of(book) : Optional.empty();
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            int index = 1;
+            for (Column c : columns) c.binder().bind(stmt, index++, book);
+            stmt.setTimestamp(index++, Timestamp.from(updatedAt));
+            stmt.setObject(index, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() ? Optional.of(BookRowMapper.mapRow(rs)) : Optional.empty();
+            }
         } catch (SQLException e) {
             throw new RuntimeException("Failed to update book", e);
+        }
+    }
+
+    @Override
+    public Optional<byte[]> findCover(UUID id) {
+        String sql = "SELECT cover_data FROM books WHERE id = ? AND octet_length(cover_data) > 0";
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setObject(1, id);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() ? Optional.ofNullable(rs.getBytes(1)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to load cover", e);
         }
     }
 

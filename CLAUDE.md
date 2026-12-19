@@ -34,6 +34,8 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - Audible imports use subject-tag conventions: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought (no `purchasedAt`). Cards with the `Audible Plus` tag get the violet `plus-title` style. Keep UI text and data in English
 - Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (dry run by default, idempotent; also fills shelves named after a series with that series' books, in series order). The docstring says how to produce both inputs in the browser
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
+- List queries (`findAll`, `findBy*`, except `findById`) leave `cover_data` out (`JdbcBookRepository.LIST_COLUMNS`) and set `Book.hasCover()`; read the bytes with `BookRepository.findCover`
+- `BookRepository.update(id, book, fields)` writes only the named fields (property names; `coverData` = the cover) and returns the stored row, so a PUT never overwrites a concurrent edit or enrichment with stale values. Pass exactly the fields you changed
 
 ### `GET /books` behavior
 

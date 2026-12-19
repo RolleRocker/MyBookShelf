@@ -36,7 +36,12 @@ final class BookRowMapper {
             book.setSubjects(gson.fromJson(subjectsJson, new TypeToken<List<String>>(){}.getType()));
         }
         book.setReadStatus(ReadStatus.valueOf(rs.getString("read_status")));
-        book.setCoverData(rs.getBytes("cover_data"));
+        // List queries select has_cover instead of the cover bytes (JdbcBookRepository.LIST_COLUMNS)
+        if (hasColumn(rs, "cover_data")) {
+            book.setCoverData(rs.getBytes("cover_data"));
+        } else {
+            book.setHasCover(rs.getBoolean("has_cover"));
+        }
         book.setCoverUrl(rs.getString("cover_url"));
         int readingProgress = rs.getInt("reading_progress");
         book.setReadingProgress(rs.wasNull() ? null : readingProgress);
@@ -57,5 +62,13 @@ final class BookRowMapper {
         Timestamp updatedAt = rs.getTimestamp("updated_at");
         if (updatedAt != null) book.setUpdatedAt(updatedAt.toInstant());
         return book;
+    }
+
+    private static boolean hasColumn(ResultSet rs, String name) throws SQLException {
+        var meta = rs.getMetaData();
+        for (int i = 1; i <= meta.getColumnCount(); i++) {
+            if (name.equalsIgnoreCase(meta.getColumnLabel(i))) return true;
+        }
+        return false;
     }
 }

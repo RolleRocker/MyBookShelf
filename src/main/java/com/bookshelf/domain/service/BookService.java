@@ -118,12 +118,18 @@ public class BookService {
      *        replaces the cover once downloaded
      * @param fieldsInRequest the fields the update set explicitly (including to null):
      *        a read-status change fills or clears the dates not among them, and an ISBN
-     *        change clears the enriched fields not among them before re-enriching
+     *        change clears the enriched fields not among them before re-enriching.
+     *        Only these fields, and the ones this method changes itself, are written, so a
+     *        concurrent edit or enrichment of the other fields is kept
+     * @return the book as stored after the update (without cover bytes)
      */
     public Optional<Book> update(UUID id, Book book, String previousIsbn, String previousCoverUrl,
                                  Set<String> fieldsInRequest) {
+        Set<String> written = new java.util.HashSet<>(fieldsInRequest);
         if (fieldsInRequest.contains("readStatus")) {
             applyStatusDates(book, fieldsInRequest.contains("startedAt"), fieldsInRequest.contains("finishedAt"));
+            written.add("startedAt");
+            written.add("finishedAt");
         }
 
         boolean reEnrich = enricher != null
@@ -138,6 +144,7 @@ public class BookService {
             if (!fieldsInRequest.contains("subjects")) book.setSubjects(null);
             if (!fieldsInRequest.contains("coverUrl")) book.setCoverUrl(null);
             book.setCoverData(null);
+            written.addAll(List.of("publisher", "publishDate", "pageCount", "subjects", "coverUrl", "coverData"));
         }
 
         // A new cover URL replaces the cover once it has been downloaded (an ISBN change
@@ -149,7 +156,7 @@ public class BookService {
 
         validate(book);
         book.setUpdatedAt(Instant.now());
-        Optional<Book> updated = repository.update(id, book);
+        Optional<Book> updated = repository.update(id, book, written);
 
         if (reEnrich) enricher.enrichBookAsync(id, book.getIsbn(), book.getCoverUrl());
         if (replaceCover && updated.isPresent()) enricher.replaceCoverAsync(id, book.getCoverUrl());
