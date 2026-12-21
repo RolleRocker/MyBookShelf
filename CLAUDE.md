@@ -32,7 +32,7 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
 - `Book.purchasedAt` (YYYY-MM-DD, not in the future, null = unknown/not bought). Filled from Audible purchase history; `GET /books?sort=purchased,desc` keeps undated books last; `/suggestions` groups carry `lastPurchasedAt`
 - Audible imports use subject-tag conventions: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought (no `purchasedAt`). Cards with the `Audible Plus` tag get the violet `plus-title` style. Keep UI text and data in English
-- Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (dry run by default, idempotent; also fills shelves named after a series with that series' books, in series order). The docstring says how to produce both inputs in the browser
+- Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (uses the REST API without login, so the server must be in dev mode; dry run by default, idempotent; also fills shelves named after a series with that series' books, in series order). The docstring says how to produce both inputs in the browser
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 - List queries (`findAll`, `findBy*`, except `findById`) leave `cover_data` out (`JdbcBookRepository.LIST_COLUMNS`) and set `Book.hasCover()`; read the bytes with `BookRepository.findCover`
 - `BookRepository.update(id, book, fields)` writes only the named fields (property names; `coverData` = the cover) and returns the stored row, so a PUT never overwrites a concurrent edit or enrichment with stale values. Pass exactly the fields you changed
@@ -47,7 +47,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 - **PUT = partial update** — only fields present are overwritten; missing fields unchanged; explicit `null` clears
 - **Gson via `GsonFactory` singleton** — `serializeNulls()`, custom `Instant` serializer (ISO-8601). All controllers share this instance
 - **Rating** — half-star scale 0.5–5.0 in 0.5 steps. Stored internally as Integer 0–10 (doubled). `0` = not rated (default, cannot be explicitly set). `rating`/`pageCount`/`readingProgress` use boxed `Integer` for nullable partial updates
-- **Enrichment** — only fills `null` fields (never overwrites user data). On ISBN change via PUT, enriched fields are cleared before re-enrichment. `POST /books/re-enrich` queues all ISBN books with 3s rate-limit delays
+- **Enrichment** — only fills `null` fields (never overwrites user data). On ISBN change via PUT, enriched fields are cleared before re-enrichment. `POST /books/re-enrich` queues all ISBN books with 3s rate-limit delays. All enrichment and cover downloads share one background thread (`BookEnrichmentService`), so during a re-enrich sweep (~45 min for the whole library) new books and cover changes wait their turn
 - **Date auto-fill** — `READING` → auto-fills `startedAt`; `FINISHED`/`DNF` → auto-fills `finishedAt`; `WANT_TO_READ` → clears both
 - **Reading goals** — progress computed from finished books using `finishedAt` (preferred) or `createdAt` (fallback). `onPace` differs for past/current/future years
 - **Duplicate ISBNs allowed** — `findByIsbn` returns the oldest
