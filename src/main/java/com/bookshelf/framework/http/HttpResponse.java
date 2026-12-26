@@ -112,6 +112,11 @@ public class HttpResponse {
         return new HttpResponse(200, "OK", headers, null, data);
     }
 
+    /** Tells the client that its cached copy is still current. Never has a body. */
+    public static HttpResponse notModified(Map<String, String> headers) {
+        return new HttpResponse(304, "Not Modified", headers, null);
+    }
+
     public static HttpResponse internalServerError(String error) {
         return new HttpResponse(
             500,

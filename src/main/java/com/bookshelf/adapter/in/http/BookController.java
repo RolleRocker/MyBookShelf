@@ -392,7 +392,7 @@ public class BookController {
             if (id == null) return HttpResponse.notFound("Book not found");
 
             return repository.findCover(id)
-                .map(cover -> HttpResponse.binary(cover, "image/jpeg"))
+                .map(cover -> ControllerUtils.coverResponse(request, cover))
                 .orElseGet(() -> HttpResponse.notFound("Cover not available"));
         } catch (RuntimeException e) {
             logger.error("Error in handleGetCover", e);

@@ -246,4 +246,37 @@ public class SuggestionsApiTest {
         put("Cradle", "{\"number\":3,\"title\":\"Blackflame\"}");
         for (int i = 0; i < paths.length; i++) assertEquals(before[i], call("GET", paths[i], null).body(), paths[i]);
     }
+
+    @Test
+    void unchangedCoverIsNotSentAgainButAReplacedOneIs() throws Exception {
+        book("Unsouled", "Cradle", 1);
+        put("Cradle", "{\"number\":2,\"title\":\"Soulsmith\"}");
+        UUID id = seriesBookRepository.findAll().get(0).getId();
+        seriesBookRepository.saveCover(id, new byte[] {1, 2, 3});
+        String path = "/series-books/" + id + "/cover";
+        HttpResponse<byte[]> first = getCover(path, null);
+        assertEquals(200, first.statusCode());
+        assertArrayEquals(new byte[] {1, 2, 3}, first.body());
+        assertEquals("no-cache", first.headers().firstValue("Cache-Control").orElse(null));
+        String etag = first.headers().firstValue("ETag").orElseThrow();
+
+        HttpResponse<byte[]> unchanged = getCover(path, etag);
+        assertEquals(304, unchanged.statusCode());
+        assertEquals(0, unchanged.body().length);
+        assertEquals(etag, unchanged.headers().firstValue("ETag").orElse(null));
+        assertEquals("no-cache", unchanged.headers().firstValue("Cache-Control").orElse(null));
+        assertTrue(unchanged.headers().firstValue("Content-Length").isEmpty());
+
+        seriesBookRepository.saveCover(id, new byte[] {4, 5, 6});
+        HttpResponse<byte[]> replaced = getCover(path, etag);
+        assertEquals(200, replaced.statusCode());
+        assertArrayEquals(new byte[] {4, 5, 6}, replaced.body());
+        assertNotEquals(etag, replaced.headers().firstValue("ETag").orElse(null));
+    }
+
+    private static HttpResponse<byte[]> getCover(String path, String ifNoneMatch) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path));
+        if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch);
+        return client.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
 }
