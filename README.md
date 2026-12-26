@@ -145,10 +145,25 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `GET` | `/series-books/{id}/cover` | Serve known book's cover (public) | `200` |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
+### Authentication for API clients
+
+Outside dev mode, the examples below need a token. Log in and copy `token` from the response (valid for 24 hours):
+
+```bash
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "you", "password": "your-password"}'
+
+TOKEN=<token from the response>
+```
+
+On a new install, create the first account with `POST /auth/register` (same body). In dev mode no token is needed; leave out the `Authorization` header.
+
 ### Create a book
 
 ```bash
 curl -X POST http://localhost:8080/books \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "title": "Dune",
@@ -165,6 +180,7 @@ If an ISBN is provided, Open Library enrichment runs in the background — publi
 
 ```bash
 curl -X POST http://localhost:8080/books \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "isbn": "9780441013593",
@@ -178,6 +194,7 @@ Title and author are optional when ISBN is provided. They will be fetched from O
 
 ```bash
 curl -X PUT http://localhost:8080/books/{id} \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"rating": 5, "readStatus": "FINISHED"}'
 ```
