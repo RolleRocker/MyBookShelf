@@ -97,6 +97,12 @@ public class DatabaseConfig {
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS series_number NUMERIC(6,2) DEFAULT NULL");
             stmt.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS purchased_at DATE DEFAULT NULL");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_books_series_lower ON books(LOWER(series))");
+            // Match the BookService length limits. Re-running is a no-op, and widening a VARCHAR
+            // does not rewrite the table.
+            stmt.execute("ALTER TABLE books ALTER COLUMN title TYPE VARCHAR(500), "
+                + "ALTER COLUMN author TYPE VARCHAR(500), "
+                + "ALTER COLUMN publisher TYPE VARCHAR(500), "
+                + "ALTER COLUMN cover_url TYPE VARCHAR(2048)");
         } catch (SQLException e) {
             throw new RuntimeException("Failed to run migrations", e);
         }

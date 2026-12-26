@@ -29,7 +29,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), CSRF checks, login rate limiting, slowloris protection, SSRF allowlist for image downloads (checked on every redirect), Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; the layering is enforced by `ArchitectureTest`
-- **690 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
+- **692 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
 
 ## Tech Stack
 
@@ -96,7 +96,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-663 of the 690 tests use in-memory repositories (no database needed). 27 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
+663 of the 692 tests use in-memory repositories (no database needed). 29 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -345,7 +345,7 @@ scripts/
 ## Testing
 
 ```bash
-# Run all tests (690; JDBC tests need Docker, FrontendSortTest needs Node)
+# Run all tests (692; JDBC tests need Docker, FrontendSortTest needs Node)
 ./gradlew test
 
 # Run integration tests (10 tests, requires network)
