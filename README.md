@@ -309,6 +309,7 @@ static/
 └── lib/zbar-wasm.js                      # Vendored barcode scanning library (WebAssembly)
 
 scripts/
+├── backup_db.ps1                         # Database backup to one compressed file (Windows)
 ├── audible_sync.py                       # Sync with an Audible export + purchase history (dry run by default)
 └── migrate_format_series.py              # One-time migration from subject tags to format/series fields
 ```
@@ -428,6 +429,14 @@ If your server runs on a different port or host, update the URL accordingly. Use
 | `list_series_books` | "Which Expanse books exist, and which do I own?" |
 | `upsert_series_book` | "Add book 4 of Defiance of the Fall, out 2027-03-01" |
 | `delete_series_book` | "Remove book 9 from that series" |
+
+## Database backup
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup_db.ps1
+```
+
+Saves the whole database, covers included, as `bookshelf-auto-<date>-<time>.dump` in `%USERPROFILE%\MyBookShelf-backups` (`-BackupDir` changes the folder). The db container must be running. Each backup is read back and checked before it is kept, the newest 14 are kept (`-Keep`), and other files in the folder are never touched. Results go to `backup.log` in the same folder. The file includes the users table with its password hashes, so keep it private. The script's header says how to restore.
 
 ## Audible sync
 
