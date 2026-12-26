@@ -7,6 +7,7 @@ import com.bookshelf.domain.model.BookFormat;
 import com.bookshelf.domain.model.ReadStatus;
 import com.bookshelf.domain.model.Series;
 import com.bookshelf.domain.model.SeriesOverview;
+import com.bookshelf.domain.service.BookService;
 import com.bookshelf.domain.service.SeriesService;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -101,6 +102,34 @@ class JdbcFormatSeriesTest {
         assertTrue(columns("books").containsAll(Set.of("format", "series", "series_number", "purchased_at")));
         assertTrue(columns("series").containsAll(
             Set.of("name_key", "name", "latest_released", "upcoming", "checked_at", "notes", "updated_at")));
+    }
+
+    @Test
+    void textFieldsAtTheirValidationLimitRoundTrip() {
+        Book b = book("t".repeat(BookService.MAX_TITLE_LENGTH), BookFormat.PRINT, null, null);
+        b.setAuthor("a".repeat(BookService.MAX_AUTHOR_LENGTH));
+        b.setPublisher("p".repeat(BookService.MAX_PUBLISHER_LENGTH));
+        b.setCoverUrl("u".repeat(BookService.MAX_COVER_URL_LENGTH));
+        books.save(b);
+        Book r = books.findById(b.getId()).orElseThrow();
+        assertEquals(b.getTitle(), r.getTitle());
+        assertEquals(b.getAuthor(), r.getAuthor());
+        assertEquals(b.getPublisher(), r.getPublisher());
+        assertEquals(b.getCoverUrl(), r.getCoverUrl());
+    }
+
+    @Test
+    void migrationWidensAnExistingTableAndKeepsItsRows() throws Exception {
+        Book old = book("Old title", BookFormat.PRINT, null, null);
+        books.save(old);
+        try (Connection c = db.getDataSource().getConnection(); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE books ALTER COLUMN title TYPE VARCHAR(255), "
+                + "ALTER COLUMN author TYPE VARCHAR(255), ALTER COLUMN publisher TYPE VARCHAR(255), "
+                + "ALTER COLUMN cover_url TYPE VARCHAR(512)");
+        }
+        db.runMigrations();
+        assertEquals("Old title", books.findById(old.getId()).orElseThrow().getTitle());
+        textFieldsAtTheirValidationLimitRoundTrip();
     }
 
     // ---- JdbcBookRepository ----
