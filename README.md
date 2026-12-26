@@ -96,7 +96,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-663 of the 690 tests use in-memory repositories (no database needed). 27 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 11 integration tests (live Open Library) are excluded from the default run.
+663 of the 690 tests use in-memory repositories (no database needed). 27 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -207,12 +207,12 @@ Only fields present in the request body are updated, and only those are written 
 |------|---------|
 | `400` | Missing required fields, invalid JSON, rating not 0.5-5.0, bad ISBN format, invalid dates |
 | `401` | Missing or invalid JWT token on protected endpoint |
-| `403` | Registration closed, cross-origin write, or (dev mode) a non-localhost `Host` |
+| `403` | Registration closed, cross-origin write, or (dev mode) a non-localhost `Host` or foreign `Origin` |
 | `404` | Book, cover, shelf, goal or series not found |
 | `405` | HTTP method not supported on this route |
 | `408` | The whole request was not received within 30 s |
 | `409` | Duplicate reading goal for a year, duplicate username |
-| `413` | Request body over 10 MB |
+| `413` | Request body over 10 MB (5 MB for `POST /books/import`) |
 | `429` | Too many login/registration attempts (with `Retry-After`) |
 | `503` | Too many connections from one client, or server busy |
 
@@ -348,7 +348,7 @@ scripts/
 # Run all tests (690; JDBC tests need Docker, FrontendSortTest needs Node)
 ./gradlew test
 
-# Run integration tests (11 tests, requires network)
+# Run integration tests (10 tests, requires network)
 ./gradlew integrationTest
 
 # Run a single test class

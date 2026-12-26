@@ -10,7 +10,7 @@ paths:
 
 ## Error Responses
 
-All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed, cross-origin write, dev mode: non-loopback `Host` or foreign `Origin`), `404` (not found), `405` (bad method), `408` (request read deadline), `409` (duplicate), `413` (body over 10 MB), `429` (auth rate limit, with `Retry-After`), `503` (too many connections).
+All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` (auth), `403` (registration closed, cross-origin write, dev mode: non-loopback `Host` or foreign `Origin`), `404` (not found), `405` (bad method), `408` (request read deadline), `409` (duplicate), `413` (body over 10 MB; over 5 MB for `POST /books/import`), `429` (auth rate limit, with `Retry-After`), `503` (too many connections).
 
 ## Routes worth knowing
 
