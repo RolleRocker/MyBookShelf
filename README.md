@@ -4,10 +4,10 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 
 ## Features
 
-- **Framework-free HTTP server** — built on raw `ServerSocket` with a 10-thread pool
-- **Full CRUD REST API** for managing books with filtering by genre, read status, and full-text search
+- **Framework-free HTTP server** — built on raw `ServerSocket` with a 64-thread worker pool, per-IP connection cap and a whole-request read deadline
+- **Full CRUD REST API** for managing books with filtering by genre, read status, format, series, subject and title/author search
 - **Open Library + Google Books integration** — add a book by ISBN and metadata (title, author, publisher, page count, subjects, cover image) is fetched automatically in the background. Falls back to Google Books API if Open Library returns no data
-- **Cover image storage** — covers downloaded from Open Library and stored as binary data in PostgreSQL
+- **Cover image storage** — covers downloaded (Open Library, Google Books, Audible) and stored as binary data in PostgreSQL; book lists never load the image bytes
 - **ISBN barcode scanner** — scan a book's barcode with your device camera to add it instantly
 - **Custom shelves / collections** — create named shelves with colors, descriptions, and notes; drag-and-drop books between shelves; per-shelf sorting and stats
 - **Vanilla JS frontend** — dark antiquarian-library-themed UI with ISBN input, filter tabs, sort dropdown, search bar, inline editing, star ratings, and a sidebar for shelf management
@@ -16,15 +16,20 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Start/finish dates** — track when you started and finished reading each book (YYYY-MM-DD)
 - **Yearly reading goals** — set a target number of books per year with live progress tracking, pace calculations, and on-track indicators
 - **Book reviews/notes** — add personal notes or reviews to any book
-- **MCP integration** — query your bookshelf from Claude Code via natural language ("Do I have Dune?", "What am I reading?")
+- **Formats and series** — mark books as audiobook, e-book or print; track series name and number (decimals like 2.5 allowed) and sort by series
+- **Purchase dates** — `purchasedAt` per book, sortable (newest purchases first, undated last)
+- **Series overview** — per series: what you own, how far you've read, and hand-entered latest/upcoming releases and notes
+- **Purchase suggestions ("To buy")** — known books of your series that you don't own yet, split into out now and upcoming
+- **Audible sync** — `scripts/audible_sync.py` imports and updates audiobooks from an Audible library export and purchase history
+- **MCP integration** — query your bookshelf and maintain series data from Claude Code via natural language ("Do I have Dune?", "What should I buy next?")
 - **Dockerized** — single `docker compose up` to run the app and database together
-- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation + PBKDF2 password hashing; optional Google OAuth (Sign in with Google). All API data routes require auth; only health, auth config, and static files are public
+- **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation + PBKDF2 password hashing; browser sessions in an HttpOnly cookie; optional Google OAuth (Sign in with Google). Deny by default: only health, auth config, static files and cover images are public. A no-login **dev mode** for local use
 - **Reading statistics** — total books, by-status/by-genre breakdowns, average rating, pages read, finished-by-month, top authors
 - **CSV import/export** — export your library as CSV, import from MyBookShelf or Goodreads format
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
-- **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), SSRF allowlist for image downloads, Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
-- **Hexagonal architecture** — domain layer has zero infrastructure dependencies; outbound ports for metadata fetching and token management
-- **604 automated tests** covering the full API surface, shelves, goals, MCP protocol, auth, validation, edge cases, corner cases, and enrichment logic
+- **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), CSRF checks, login rate limiting, slowloris protection, SSRF allowlist for image downloads (checked on every redirect), Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
+- **Hexagonal architecture** — domain layer has zero infrastructure dependencies; the layering is enforced by `ArchitectureTest`
+- **690 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
 
 ## Tech Stack
 
@@ -40,7 +45,8 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 | Frontend | Vanilla HTML / CSS / JS |
 | Barcode Scanning | zbar-wasm (WebAssembly) |
 | Book Enrichment | Open Library API + Google Books API (fallback) |
-| Tests | JUnit 5 + `java.net.HttpClient` |
+| Logging | SLF4J + Logback |
+| Tests | JUnit 5 + `java.net.HttpClient`, Testcontainers (PostgreSQL), Node (frontend sort tests) |
 
 ## Getting Started
 
@@ -90,7 +96,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-590 of the 604 tests use in-memory repositories (no database needed); 14 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable. 11 integration tests (Open Library) are excluded from the default run.
+663 of the 690 tests use in-memory repositories (no database needed). 27 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -98,17 +104,17 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 
 | Method | Path | Description | Status |
 |--------|------|-------------|--------|
-| `GET` | `/books` | List all books. Supports `?genre=`, `?readStatus=`, `?format=`, `?series=`, `?search=`, `?subject=`, `?sort=`, `?page=`, `?size=` | `200` |
+| `GET` | `/books` | List all books. Supports `?genre=`, `?readStatus=`, `?format=`, `?series=`, `?search=`, `?subject=`, `?sort=` (`title`, `author`, `rating`, `created`, `series`, `purchased`, each `,asc`/`,desc`), `?page=`, `?size=` | `200` |
 | `POST` | `/books` | Add a new book | `201` |
 | `GET` | `/books/{id}` | Get a book by ID | `200` |
 | `PUT` | `/books/{id}` | Partial update (only sent fields change) | `200` |
 | `DELETE` | `/books/{id}` | Delete a book | `204` |
 | `GET` | `/books/isbn/{isbn}` | Look up a book by ISBN | `200` |
-| `POST` | `/books/re-enrich` | Re-enrich all ISBN books from Open Library | `202` |
+| `POST` | `/books/re-enrich` | Re-enrich all ISBN books from Open Library (3 s between books) | `202` |
 | `GET` | `/books/stats` | Reading statistics (totals, averages, distributions) | `200` |
 | `GET` | `/books/export` | Export all books as CSV | `200` |
 | `POST` | `/books/import` | Import books from CSV (MyBookShelf or Goodreads format) | `200` |
-| `GET` | `/books/{id}/cover` | Serve cover image | `200` |
+| `GET` | `/books/{id}/cover` | Serve cover image (public) | `200` |
 | `GET` | `/shelves` | List all shelves (with book counts and cover IDs) | `200` |
 | `POST` | `/shelves` | Create a new shelf | `201` |
 | `GET` | `/shelves/{id}` | Get a shelf with its books and stats | `200` |
@@ -128,6 +134,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `POST` | `/auth/google` | Login with Google ID token | `200`/`201` |
 | `POST` | `/auth/logout` | Clear the browser session cookie | `204` |
 | `GET` | `/auth/config` | Returns `{googleClientId, registrationOpen, authRequired}` for frontend | `200` |
+| `GET` | `/health` | Health check (public) | `200` |
 | `GET` | `/series` | Series overview (`?status=active`) | `200` |
 | `GET` | `/series?name=` | One series overview | `200` |
 | `PUT` | `/series?name=` | Set latestReleased/upcoming/notes/checkedAt for a series | `200` |
@@ -138,10 +145,25 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `GET` | `/series-books/{id}/cover` | Serve known book's cover (public) | `200` |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
+### Authentication for API clients
+
+Outside dev mode, the examples below need a token. Log in and copy `token` from the response (valid for 24 hours):
+
+```bash
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "you", "password": "your-password"}'
+
+TOKEN=<token from the response>
+```
+
+On a new install, create the first account with `POST /auth/register` (same body). In dev mode no token is needed; leave out the `Authorization` header.
+
 ### Create a book
 
 ```bash
 curl -X POST http://localhost:8080/books \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "title": "Dune",
@@ -158,6 +180,7 @@ If an ISBN is provided, Open Library enrichment runs in the background — publi
 
 ```bash
 curl -X POST http://localhost:8080/books \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "isbn": "9780441013593",
@@ -171,11 +194,12 @@ Title and author are optional when ISBN is provided. They will be fetched from O
 
 ```bash
 curl -X PUT http://localhost:8080/books/{id} \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"rating": 5, "readStatus": "FINISHED"}'
 ```
 
-Only fields present in the request body are updated. Send `null` to clear a field.
+Only fields present in the request body are updated, and only those are written to the database, so an edit never overwrites something enrichment or another tab saved in the meantime. Send `null` to clear a field. The response is the book as stored after the update.
 
 ### Error responses
 
@@ -183,9 +207,16 @@ Only fields present in the request body are updated. Send `null` to clear a fiel
 |------|---------|
 | `400` | Missing required fields, invalid JSON, rating not 0.5-5.0, bad ISBN format, invalid dates |
 | `401` | Missing or invalid JWT token on protected endpoint |
-| `404` | Book, cover, or goal not found |
+| `403` | Registration closed, cross-origin write, or (dev mode) a non-localhost `Host` or foreign `Origin` |
+| `404` | Book, cover, shelf, goal or series not found |
 | `405` | HTTP method not supported on this route |
+| `408` | The whole request was not received within 30 s |
 | `409` | Duplicate reading goal for a year, duplicate username |
+| `413` | Request body over 10 MB (5 MB for `POST /books/import`) |
+| `429` | Too many login/registration attempts (with `Retry-After`) |
+| `503` | Too many connections from one client, or server busy |
+
+All errors are JSON: `{"error": "message"}`.
 
 ## Data Model
 
@@ -206,7 +237,14 @@ Only fields present in the request body are updated. Send `null` to clear a fiel
 | `review` | String | Personal notes/review |
 | `startedAt` | String | Start date (YYYY-MM-DD) |
 | `finishedAt` | String | Finish date (YYYY-MM-DD) |
-| `coverUrl` | String | Open Library cover URL |
+| `purchasedAt` | String | Purchase date (YYYY-MM-DD, not in the future; null = unknown or not bought) |
+| `format` | Enum | `AUDIOBOOK`, `EBOOK`, `PRINT`, or null |
+| `series` | String | Series name (max 200; blank becomes null) |
+| `seriesNumber` | Number | Position in the series, 0–9999, decimals allowed (e.g. 2.5) |
+| `coverUrl` | String | Where the cover came from; changing it downloads the new cover (allowlisted hosts only) |
+| `createdAt` | String | ISO-8601 timestamp, set by the server |
+
+Audible imports use subject tags: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought.
 
 ## Architecture
 
@@ -223,78 +261,56 @@ framework/       Hand-built HTTP infrastructure (ServerSocket, Router, middlewar
 
 ```
 src/main/java/com/bookshelf/
-├── App.java                              # Composition root; wires all layers
+├── App.java                              # Composition root: wires all layers, routes and public-route config
 ├── domain/
-│   ├── model/                            # Entities
-│   │   ├── Book.java, ReadStatus.java, Shelf.java
-│   │   ├── ReadingGoal.java, User.java, BookMetadata.java
-│   ├── port/out/                         # Outbound port interfaces
-│   │   ├── BookRepository.java, ShelfRepository.java
-│   │   ├── GoalRepository.java, UserRepository.java
-│   │   ├── BookMetadataFetcher.java      # ISBN → metadata/cover
-│   │   └── TokenService.java            # JWT creation/validation
-│   └── exception/
-│       ├── DuplicateGoalException.java
-│       └── DuplicateUserException.java
+│   ├── model/                            # Book, BookFormat, ReadStatus, Shelf, ReadingGoal, User, BookMetadata,
+│   │                                     # Series, SeriesBook, SeriesOverview, SeriesBookView, SuggestionGroup, GoogleIdentity
+│   ├── port/out/                         # Outbound ports: Book/Shelf/Goal/User/Series/SeriesBook repositories,
+│   │                                     # BookEnricher, BookMetadataFetcher, SeriesBookCoverLoader,
+│   │                                     # TokenService, PasswordHasher, GoogleIdentityVerifier
+│   ├── service/                          # BookService (book rules), SeriesService, SeriesBookService
+│   └── exception/                        # BookValidationException, Duplicate*Exception, SeriesNotFoundException
 ├── adapter/
-│   ├── in/http/                          # Inbound HTTP adapters
-│   │   ├── BookController.java, BookStatsController.java, BookCsvController.java
-│   │   ├── ShelfController.java, GoalController.java, AuthController.java
-│   │   ├── ControllerUtils.java, GsonFactory.java
-│   ├── in/mcp/                           # Inbound MCP adapter
-│   │   ├── McpController.java, McpToolHandler.java
-│   ├── out/persistence/                  # Repository implementations
-│   │   ├── InMemory*Repository.java      # In-memory (tests)
-│   │   ├── Jdbc*Repository.java          # PostgreSQL (production)
-│   │   ├── BookRowMapper.java            # Shared ResultSet → Book mapping
-│   │   └── DatabaseConfig.java           # HikariCP + migrations
-│   ├── out/enrichment/                   # Book metadata fetching
-│   │   ├── OpenLibraryClient.java        # Implements BookMetadataFetcher
-│   │   └── BookEnrichmentService.java    # Async orchestration
-│   └── out/auth/                         # Auth implementations
-│       ├── JwtUtil.java                  # Implements TokenService
-│       ├── PasswordUtil.java, GoogleTokenVerifier.java
+│   ├── in/http/                          # Book, BookStats, BookCsv, Shelf, Goal, Auth, Series, SeriesBook controllers;
+│   │                                     # ControllerUtils, GsonFactory
+│   ├── in/mcp/                           # McpController (JSON-RPC), McpToolHandler (11 tools)
+│   ├── out/persistence/                  # Jdbc*Repository (PostgreSQL), InMemory*Repository (tests),
+│   │                                     # BookRowMapper, ShelfBookSort, DatabaseConfig (HikariCP + migrations)
+│   ├── out/enrichment/                   # OpenLibraryClient (+ Google Books fallback, SSRF-checked image downloads),
+│   │                                     # BookEnrichmentService (async), SeriesBookCoverService
+│   └── out/auth/                         # JwtUtil, PasswordUtil + Pbkdf2PasswordHasher, GoogleTokenVerifier
 └── framework/http/                       # Hand-built HTTP layer
-    ├── HttpServer.java, Router.java
-    ├── HttpRequest.java, HttpResponse.java
-    ├── RequestParser.java, ResponseWriter.java
-    ├── StaticFileHandler.java, RequestLogger.java
-    ├── AuthMiddleware.java               # Depends on TokenService port
+    ├── HttpServer.java, Router.java, RequestParser.java, ResponseWriter.java
+    ├── HttpRequest.java, HttpResponse.java, StaticFileHandler.java, RequestLogger.java
+    ├── AuthMiddleware.java, SessionCookie.java, LocalOnlyGuard.java   # auth, cookies, dev-mode guard
+    ├── RateLimiter.java, DeadlineInputStream.java                     # login rate limit, slowloris deadline
     └── RequestTooLargeException.java
 
 src/test/java/com/bookshelf/
-├── BookApiTest.java            # 141 tests — CRUD, filtering, search, sorting, ratings, dates, pagination, stats, CSV, field limits, HTTP parsing
-├── BookMetadataTest.java       # 43 tests — metadata parsing, Google Books, enrichment logic
-├── ShelfApiTest.java           # 63 tests — shelf CRUD, book assignment, reordering, stats, validation
-├── McpTest.java                # 26 tests — MCP JSON-RPC protocol, tool implementations, auth
-├── GoalApiTest.java            # 17 tests — reading goal CRUD, progress, validation, year boundaries
-├── AuthApiTest.java            # 20 tests — register, login, JWT auth, protected endpoints, input boundaries
-├── GoogleAuthApiTest.java      # 14 tests — Google OAuth with test RSA key pair, email_verified
-├── GoogleSignupRaceTest.java   #  5 tests — concurrent Google sign-up collisions
-├── CookieSessionTest.java      # 10 tests — HttpOnly session cookie, logout, cross-site writes refused
-├── JwtClaimsTest.java          #  6 tests — iss/aud required
-├── AuthMiddlewareTest.java     # 16 tests — deny-by-default routes, static assets, MCP API key scoping, public cover images
-├── LoginSecurityTest.java      #  8 tests — Google-only login 401, no username timing leak, auth rate limit
-├── FrontendAuthTest.java       #  7 tests — frontend never stores or sends the token itself
-├── FrontendUiTest.java         # 21 tests — UI regressions, shelf-aware filters, undo delete, contrast
-├── RegistrationTest.java       # 10 tests — closed registration, first-user bootstrap, Google sign-up
-├── ContentSecurityPolicyTest.java # 12 tests — CSP vs. static files (inline scripts/handlers, WASM, GIS)
-├── DevModeTest.java            # 16 tests — AUTH_DISABLED: no login, loopback-only binding, DNS rebinding/CSRF guard
-├── framework/http/LocalOnlyGuardTest.java # 4 tests — Host/Origin checks for dev mode
-├── framework/http/SessionCookieTest.java  # 4 tests — cookie attributes and parsing
-├── framework/http/CsrfProtectionTest.java # 7 tests — Origin/Referer checks for cookie sessions
-├── framework/http/RateLimiterTest.java    # 17 tests — per-IP fixed window (IPv6 /64), Retry-After, path variants
-├── framework/http/HttpServerLimitsTest.java # 7 tests — slowloris: worker starvation, per-IP cap, read deadline
-├── JwtUtilTest.java            #  8 tests — JWT roundtrip, tampered tokens, alg:none bypass
-├── PasswordUtilTest.java       #  4 tests — hash roundtrip, salt uniqueness
-└── OpenLibraryTest.java        # 11 integration tests — live Open Library API (excluded from default run)
+├── BookApiTest, ShelfApiTest, GoalApiTest, SeriesApiTest, SuggestionsApiTest   # REST API end to end
+├── BookMetadataTest                      # metadata parsing, Google Books, enrichment rules
+├── McpTest                               # MCP JSON-RPC protocol and all tools
+├── AuthApiTest, GoogleAuthApiTest, GoogleSignupRaceTest, RegistrationTest,
+│   CookieSessionTest, JwtClaimsTest, JwtUtilTest, PasswordUtilTest,
+│   LoginSecurityTest, AuthMiddlewareTest                            # authentication and route protection
+├── DevModeTest                           # AUTH_DISABLED: no login, loopback-only, DNS rebinding/CSRF guard
+├── FrontendAuthTest, FrontendUiTest, ContentSecurityPolicyTest      # static scans of static/
+├── FrontendSortTest                      # runs app.js sort functions in Node (skipped without Node)
+├── ArchitectureTest                      # hexagonal dependency rules
+├── domain/service/                       # BookService, SeriesService, SeriesBookService unit tests
+├── adapter/out/enrichment/               # enrichment queue, cover downloads and redirects, series covers
+├── adapter/out/persistence/              # JDBC against PostgreSQL (Testcontainers), in-memory series books
+├── framework/http/                       # CSRF, rate limiter, slowloris limits, cookies, dev guard, request log
+└── OpenLibraryTest                       # live Open Library API (excluded from default run)
 
 static/
-├── index.html                  # Frontend page
-├── style.css                   # Dark antiquarian theme
-├── app.js                      # ISBN input, polling, inline editing, barcode scanner, shelves
-└── lib/
-    └── zbar-wasm.js            # Vendored barcode scanning library (WebAssembly)
+├── index.html, style.css                 # Page and dark antiquarian theme
+├── app.js                                # Library, shelves, series, To buy, stats, barcode scanner
+└── lib/zbar-wasm.js                      # Vendored barcode scanning library (WebAssembly)
+
+scripts/
+├── audible_sync.py                       # Sync with an Audible export + purchase history (dry run by default)
+└── migrate_format_series.py              # One-time migration from subject tags to format/series fields
 ```
 
 ### Key Design Decisions
@@ -303,7 +319,9 @@ static/
 - **PUT = partial update** — only fields in the request body are changed; missing fields are left alone
 - **Enrichment is best-effort** — POST returns immediately; metadata arrives asynchronously
 - **User data wins** — Open Library enrichment only fills `null` fields, never overwrites user-provided values
-- **Covers in the database** — stored as `BYTEA` in PostgreSQL, not on the filesystem
+- **Covers in the database** — stored as `BYTEA` in PostgreSQL, not on the filesystem. List queries leave the bytes out; `/books/{id}/cover` reads one image
+- **Book rules in one place** — validation, rating scale and status dates live in `BookService`; the REST API and CSV import both go through it
+- **Sorting and pagination in memory** — the controller filters, sorts and slices in Java; the library is small enough
 - **Duplicate ISBNs allowed** — a user may own multiple copies; `findByIsbn` returns the oldest
 
 ## Environment Variables
@@ -327,10 +345,10 @@ static/
 ## Testing
 
 ```bash
-# Run all unit tests (590 tests)
+# Run all tests (690; JDBC tests need Docker, FrontendSortTest needs Node)
 ./gradlew test
 
-# Run integration tests (11 tests, requires network)
+# Run integration tests (10 tests, requires network)
 ./gradlew integrationTest
 
 # Run a single test class
@@ -340,7 +358,7 @@ static/
 ./gradlew test --tests "com.bookshelf.BookApiTest.testT01_createAndRetrieveBook"
 ```
 
-Tests start the server on a random port using `new ServerSocket(0)` and use `InMemoryBookRepository` — no database or Docker required.
+API tests start the server on a random port using `new ServerSocket(0)` with in-memory repositories, so they need no database. The JDBC tests start a throwaway `postgres:16-alpine` container through Testcontainers.
 
 **Test coverage includes:**
 - CRUD operations (create, read, update, delete) for books and shelves
@@ -352,7 +370,10 @@ Tests start the server on a random port using `new ServerSocket(0)` and use `InM
 - Reading goals — CRUD, progress computation, pace tracking
 - Custom shelves — CRUD, book assignment, reordering, stats, edge cases
 - Authentication — register, login, JWT validation, protected endpoints, Google OAuth
-- MCP JSON-RPC protocol and all 5 tool implementations
+- MCP JSON-RPC protocol and all 11 tools
+- Series overview, known series books and purchase suggestions
+- Formats, series numbers and purchase dates, including through CSV
+- Partial updates writing only the changed fields (concurrent edits and enrichment survive)
 - Input validation (missing fields, bad JSON, invalid rating/ISBN, field length limits, whitespace-only rejection)
 - HTTP method restrictions (405)
 - HTTP parsing edge cases (Transfer-Encoding rejection, unsupported HTTP versions)
@@ -360,15 +381,17 @@ Tests start the server on a random port using `new ServerSocket(0)` and use `InM
 - Open Library enrichment (metadata, covers, re-enrichment on ISBN change)
 - Google Books fallback enrichment and response parsing
 - User-provided fields preserved during enrichment
+- HTTP hardening: CSRF, login rate limiting, slowloris limits, dev-mode Host/Origin checks
+- Frontend rules (CSP, no token in JavaScript, UI regressions, every sort option)
 
 ## Claude MCP Integration
 
-MyBookShelf exposes an MCP (Model Context Protocol) endpoint at `POST /mcp` using the Streamable HTTP transport. This lets Claude Code query your bookshelf via natural language — "Do I have Dune?", "What am I currently reading?", "Show me all my sci-fi books."
+MyBookShelf exposes an MCP (Model Context Protocol) endpoint at `POST /mcp` using the Streamable HTTP transport. This lets Claude Code query your bookshelf via natural language — "Do I have Dune?", "What am I currently reading?", "Show me all my sci-fi books." — and keep the series and purchase-suggestion data up to date.
 
 ### Prerequisites
 
 - The bookshelf server must be running (`./gradlew run` or `docker compose up --build -d`)
-- `POST /mcp` requires authentication. Set the same `MCP_API_KEY` for the server (e.g. in `.env`) and in the environment Claude Code runs in (generate one with `openssl rand -hex 32`)
+- In dev mode (`AUTH_DISABLED=true`) `/mcp` needs no key. Otherwise `POST /mcp` requires authentication. Set the same `MCP_API_KEY` for the server (e.g. in `.env`) and in the environment Claude Code runs in (generate one with `openssl rand -hex 32`)
 
 ### Configuration
 
@@ -399,6 +422,23 @@ If your server runs on a different port or host, update the URL accordingly. Use
 | `list_books` | "What am I currently reading?" / "Show me my fantasy books" |
 | `get_book_by_isbn` | "What's the book with ISBN 9780441013593?" |
 | `get_bookshelf_stats` | "How many books do I have?" / "Give me a summary of my shelf" |
+| `list_series` | "Which series am I in the middle of?" |
+| `update_series` | "Note that book 5 of Cradle comes out in May" |
+| `list_purchase_suggestions` | "What should I buy next?" / "What's coming out soon?" |
+| `list_series_books` | "Which Expanse books exist, and which do I own?" |
+| `upsert_series_book` | "Add book 4 of Defiance of the Fall, out 2027-03-01" |
+| `delete_series_book` | "Remove book 9 from that series" |
+
+## Audible sync
+
+`scripts/audible_sync.py` keeps audiobooks in step with Audible: it fills `purchasedAt`, marks Audible Plus titles, marks books finished on Audible, creates missing audiobooks, and completes shelves named after a series. It talks to the REST API without logging in, so run the server in dev mode (`--base` sets the URL, default `http://127.0.0.1:8080`). It is a dry run unless you pass `--apply`, and running it twice changes nothing the second time.
+
+```bash
+python -I scripts/audible_sync.py --export library.json --purchases purchases.txt          # dry run
+python -I scripts/audible_sync.py --export library.json --purchases purchases.txt --apply  # write
+```
+
+The script's docstring explains how to produce both input files in a logged-in browser.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Reading Statistics Dashboard
 
-**Status:** Not started
+**Status:** Shipped 2026-03-19 (`c585f26`). Kept as the original plan; details may differ from the code
 **Date:** 2026-03-02
 **Updated:** 2026-03-06 (enriched with competitive research)
 
