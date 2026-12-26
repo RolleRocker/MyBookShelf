@@ -2833,4 +2833,52 @@ public class BookApiTest {
         for (var e : books) out.add(e.getAsJsonObject().get("title").getAsString());
         return out;
     }
+
+    private static UUID saveBookWithCover() {
+        com.bookshelf.domain.model.Book b = new com.bookshelf.domain.model.Book();
+        b.setId(UUID.randomUUID());
+        b.setTitle("Covered");
+        b.setCoverData(new byte[] {1, 2, 3});
+        repository.save(b);
+        return b.getId();
+    }
+
+    @Test
+    void testUnchangedCoverIsNotSentAgainButAReplacedOneIs() throws Exception {
+        UUID id = saveBookWithCover();
+        String path = "/books/" + id + "/cover";
+        HttpResponse<byte[]> first = getCover(path, null);
+        assertEquals(200, first.statusCode());
+        assertArrayEquals(new byte[] {1, 2, 3}, first.body());
+        assertEquals("no-cache", first.headers().firstValue("Cache-Control").orElse(null));
+        String etag = first.headers().firstValue("ETag").orElseThrow();
+
+        HttpResponse<byte[]> unchanged = getCover(path, etag);
+        assertEquals(304, unchanged.statusCode());
+        assertEquals(0, unchanged.body().length);
+        assertEquals(etag, unchanged.headers().firstValue("ETag").orElse(null));
+        assertEquals("no-cache", unchanged.headers().firstValue("Cache-Control").orElse(null));
+        assertTrue(unchanged.headers().firstValue("Content-Length").isEmpty());
+
+        repository.replaceCover(id, new byte[] {4, 5, 6});
+        HttpResponse<byte[]> replaced = getCover(path, etag);
+        assertEquals(200, replaced.statusCode());
+        assertArrayEquals(new byte[] {4, 5, 6}, replaced.body());
+        assertNotEquals(etag, replaced.headers().firstValue("ETag").orElse(null));
+    }
+
+    @Test
+    void testCoverIfNoneMatchAcceptsListsWeakTagsAndStar() throws Exception {
+        String path = "/books/" + saveBookWithCover() + "/cover";
+        String etag = getCover(path, null).headers().firstValue("ETag").orElseThrow();
+        assertEquals(304, getCover(path, "\"other\", W/" + etag).statusCode());
+        assertEquals(304, getCover(path, "*").statusCode());
+        assertEquals(200, getCover(path, "\"other\"").statusCode());
+    }
+
+    private static HttpResponse<byte[]> getCover(String path, String ifNoneMatch) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path));
+        if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch);
+        return client.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
 }

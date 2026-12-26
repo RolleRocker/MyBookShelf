@@ -94,7 +94,7 @@ public class SeriesBookController {
             UUID id = ControllerUtils.parseUuid(request.getPathParams().get("id"));
             if (id == null) return HttpResponse.notFound("Cover not available");
             return service.cover(id)
-                .map(data -> HttpResponse.binary(data, "image/jpeg"))
+                .map(data -> ControllerUtils.coverResponse(request, data))
                 .orElse(HttpResponse.notFound("Cover not available"));
         } catch (RuntimeException e) {
             logger.error("Error in handleGetCover", e);

@@ -64,7 +64,8 @@ public class ResponseWriter {
         }
         if (bodyBytes != null) {
             allHeaders.put("Content-Length", String.valueOf(bodyBytes.length));
-        } else {
+        } else if (response.getStatusCode() != 304) {
+            // On a 304, Content-Length would describe the cached body, so "0" would be wrong
             allHeaders.put("Content-Length", "0");
         }
         allHeaders.put("Connection", "close");

@@ -14,7 +14,7 @@ All errors return JSON: `{"error":"message"}`. Codes: `400` (validation), `401` 
 
 ## Routes worth knowing
 
-Purchase suggestions: `GET /suggestions[?status=out|upcoming][&series=]`, `GET|PUT /series/books?name=` (name is a query param), `DELETE /series-books/{id}` (204), `GET /series-books/{id}/cover`. The router matches whole segments, so `/series` and `/series/books` are distinct. Cover images are public by exact pattern: `/books/{uuid}/cover` (`App.PUBLIC_COVER_PATH`) and `/series-books/{uuid}/cover` (`App.PUBLIC_SERIES_BOOK_COVER_PATH`).
+Purchase suggestions: `GET /suggestions[?status=out|upcoming][&series=]`, `GET|PUT /series/books?name=` (name is a query param), `DELETE /series-books/{id}` (204), `GET /series-books/{id}/cover`. The router matches whole segments, so `/series` and `/series/books` are distinct. Cover images are public by exact pattern: `/books/{uuid}/cover` (`App.PUBLIC_COVER_PATH`) and `/series-books/{uuid}/cover` (`App.PUBLIC_SERIES_BOOK_COVER_PATH`). Both go through `ControllerUtils.coverResponse`: `ETag` (SHA-256 of the bytes) + `Cache-Control: no-cache`, and `304` without a body when `If-None-Match` matches.
 
 ## HTTP hardening
 

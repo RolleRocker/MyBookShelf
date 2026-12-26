@@ -29,7 +29,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), CSRF checks, login rate limiting, slowloris protection, SSRF allowlist for image downloads (checked on every redirect), Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; the layering is enforced by `ArchitectureTest`
-- **692 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
+- **695 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
 
 ## Tech Stack
 
@@ -96,7 +96,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-663 of the 692 tests use in-memory repositories (no database needed). 29 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
+666 of the 695 tests use in-memory repositories (no database needed). 29 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -114,7 +114,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `GET` | `/books/stats` | Reading statistics (totals, averages, distributions) | `200` |
 | `GET` | `/books/export` | Export all books as CSV | `200` |
 | `POST` | `/books/import` | Import books from CSV (MyBookShelf or Goodreads format) | `200` |
-| `GET` | `/books/{id}/cover` | Serve cover image (public) | `200` |
+| `GET` | `/books/{id}/cover` | Serve cover image (public) | `200`, `304` |
 | `GET` | `/shelves` | List all shelves (with book counts and cover IDs) | `200` |
 | `POST` | `/shelves` | Create a new shelf | `201` |
 | `GET` | `/shelves/{id}` | Get a shelf with its books and stats | `200` |
@@ -142,7 +142,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 | `GET` | `/series/books?name=` | Known books of one series, with `owned` flag | `200` |
 | `PUT` | `/series/books?name=` | Add/update a known book by `number` (`title, releaseDate, releaseNote, url, coverUrl`) | `200` |
 | `DELETE` | `/series-books/{id}` | Remove a known book | `204` |
-| `GET` | `/series-books/{id}/cover` | Serve known book's cover (public) | `200` |
+| `GET` | `/series-books/{id}/cover` | Serve known book's cover (public) | `200`, `304` |
 | `POST` | `/mcp` | MCP Streamable HTTP endpoint (JSON-RPC). Requires JWT or `MCP_API_KEY` | `200` |
 
 ### Authentication for API clients
@@ -319,7 +319,7 @@ scripts/
 - **PUT = partial update** — only fields in the request body are changed; missing fields are left alone
 - **Enrichment is best-effort** — POST returns immediately; metadata arrives asynchronously
 - **User data wins** — Open Library enrichment only fills `null` fields, never overwrites user-provided values
-- **Covers in the database** — stored as `BYTEA` in PostgreSQL, not on the filesystem. List queries leave the bytes out; `/books/{id}/cover` reads one image
+- **Covers in the database** — stored as `BYTEA` in PostgreSQL, not on the filesystem. List queries leave the bytes out; `/books/{id}/cover` reads one image. Covers carry an `ETag` and `Cache-Control: no-cache`, so the browser keeps them and gets an empty `304` until a cover is replaced
 - **Book rules in one place** — validation, rating scale and status dates live in `BookService`; the REST API and CSV import both go through it
 - **Sorting and pagination in memory** — the controller filters, sorts and slices in Java; the library is small enough
 - **Duplicate ISBNs allowed** — a user may own multiple copies; `findByIsbn` returns the oldest
@@ -345,7 +345,7 @@ scripts/
 ## Testing
 
 ```bash
-# Run all tests (692; JDBC tests need Docker, FrontendSortTest needs Node)
+# Run all tests (695; JDBC tests need Docker, FrontendSortTest needs Node)
 ./gradlew test
 
 # Run integration tests (10 tests, requires network)
