@@ -58,7 +58,8 @@ public class McpTest {
                     @Override public boolean accepts(String url) { return true; }
                     @Override public void loadCoverAsync(java.util.UUID id, String url) { }
                 }, java.time.Clock.systemDefaultZone());
-        McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService);
+        McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService,
+                new BookService(repository, null));
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
@@ -205,7 +206,7 @@ public class McpTest {
 
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonArray tools = json.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(11, tools.size());
+        assertEquals(13, tools.size());
 
         // Verify all tool names are present
         var toolNames = new java.util.HashSet<String>();
@@ -615,5 +616,120 @@ public class McpTest {
         assertTrue(callText("list_series_books", "{\"series\":\"No Such Series\"}").toLowerCase().contains("not found"));
         assertEquals("Please provide the series name and book number.", callText("upsert_series_book", "{\"series\":\"Err Series\"}"));
         assertEquals("Please provide the series name and book number.", callText("delete_series_book", "{\"number\":\"x\",\"series\":\"a\"}"));
+    }
+
+    // --- add_book / update_book ---
+
+    private com.bookshelf.domain.model.Book only() {
+        assertEquals(1, repository.findAll().size());
+        return repository.findById(repository.findAll().get(0).getId()).orElseThrow();
+    }
+
+    @Test
+    void w01_addBookStoresGivenFields() throws Exception {
+        String text = callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"read_status\":\"finished\","
+                + "\"rating\":4.5,\"finished_at\":\"2024-05-01\",\"format\":\"print\",\"series\":\"Dune\",\"series_number\":1}");
+        var b = only();
+        assertTrue(text.startsWith("Added:") && text.contains("Title: Dune") && text.contains(b.getId().toString()), text);
+        assertEquals("FINISHED", b.getReadStatus().name());
+        assertEquals(9, b.getRating());
+        assertEquals("2024-05-01", b.getFinishedAt());
+        assertEquals("PRINT", b.getFormat().name());
+        assertEquals("Dune", b.getSeries());
+        assertEquals(1.0, b.getSeriesNumber());
+    }
+
+    @Test
+    void w02_addBookByIsbnAloneDefaultsToWantToRead() throws Exception {
+        callText("add_book", "{\"isbn\":\"978-0-441-17271-9\"}");
+        assertEquals("9780441172719", only().getIsbn());
+        assertEquals("WANT_TO_READ", only().getReadStatus().name());
+    }
+
+    @Test
+    void w03_addBookReportsADuplicateUnlessAllowed() throws Exception {
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"isbn\":\"9780441172719\"}");
+        String id = only().getId().toString();
+        for (String args : new String[] {"\"title\":\" dune \",\"author\":\"FRANK HERBERT\"", "\"isbn\":\"9780441172719\""}) {
+            String text = callText("add_book", "{" + args + "}");
+            assertTrue(text.startsWith("Not added") && text.contains(id) && text.contains("allow_duplicate"), text);
+        }
+        assertEquals(1, repository.findAll().size());
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Someone Else\"}");
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"allow_duplicate\":true}");
+        assertEquals(3, repository.findAll().size());
+    }
+
+    @Test
+    void w04_invalidAddStoresNothing() throws Exception {
+        String base = "{\"title\":\"T\",\"author\":\"A\",";
+        assertTrue(callText("add_book", "{\"title\":\"T\"}").contains("author is required"));
+        assertTrue(callText("add_book", base + "\"isbn\":\"123\"}").contains("Invalid ISBN"));
+        assertTrue(callText("add_book", base + "\"rating\":4.2}").contains("Rating must be"));
+        assertTrue(callText("add_book", base + "\"rating\":\"good\"}").contains("rating must be a number"));
+        assertTrue(callText("add_book", base + "\"read_status\":\"DONE\"}").contains("read_status must be one of"));
+        assertTrue(callText("add_book", base + "\"readStatus\":\"READING\"}").contains("Unknown argument: readStatus"));
+        assertTrue(repository.findAll().isEmpty());
+    }
+
+    @Test
+    void w05_updateBookByTitleChangesOnlyGivenFields() throws Exception {
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"review\":\"Sand\"}");
+        String today = java.time.LocalDate.now().toString();
+        String text = callText("update_book", "{\"title\":\"dune\",\"read_status\":\"READING\",\"progress\":40}");
+        assertTrue(text.startsWith("Updated:") && text.contains("Status: READING") && text.contains("Started: " + today), text);
+        assertEquals(40, only().getReadingProgress());
+        assertEquals(today, only().getStartedAt());
+        assertEquals("Sand", only().getReview());
+
+        callText("update_book", "{\"id\":\"" + only().getId() + "\",\"read_status\":\"FINISHED\",\"rating\":5,\"review\":null}");
+        assertEquals("FINISHED", only().getReadStatus().name());
+        assertEquals(today, only().getFinishedAt());
+        assertEquals(10, only().getRating());
+        assertNull(only().getReview());
+    }
+
+    @Test
+    void w06_updateBookWithSeveralOrPartialMatchesChangesNothing() throws Exception {
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"B. V. Larson\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"Guy Garcia\"}");
+        String several = callText("update_book", "{\"title\":\"Swarm\",\"rating\":3}");
+        assertTrue(several.startsWith("Nothing changed"), several);
+        for (var b : repository.findAll()) {
+            assertTrue(several.contains(b.getId().toString()), several);
+            assertEquals(0, b.getRating());
+        }
+        String partial = callText("update_book", "{\"title\":\"Swar\",\"rating\":3}");
+        assertTrue(partial.startsWith("Nothing changed") && partial.contains("Guy Garcia"), partial);
+
+        assertTrue(callText("update_book", "{\"title\":\"Swarm\",\"author\":\"larson\",\"rating\":3}").startsWith("Updated:"));
+        assertEquals(1, repository.findAll().stream().filter(b -> b.getRating() == 6).count());
+    }
+
+    @Test
+    void w07_updateBookByIsbnWithTwoCopiesChangesNothing() throws Exception {
+        String add = "{\"isbn\":\"9780441172719\",\"allow_duplicate\":true}";
+        callText("add_book", add);
+        assertTrue(callText("update_book", "{\"isbn\":\"978-0441172719\",\"rating\":2}").startsWith("Updated:"));
+        callText("add_book", add);
+        assertTrue(callText("update_book", "{\"isbn\":\"9780441172719\",\"rating\":4}").startsWith("Nothing changed"));
+        assertTrue(repository.findAll().stream().noneMatch(b -> b.getRating() == 8));
+    }
+
+    @Test
+    void w08_updateBookErrorsLeaveTheBookUnchanged() throws Exception {
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\",\"rating\":3}");
+        String id = "\"id\":\"" + only().getId() + "\"";
+        assertTrue(callText("update_book", "{" + id + ",\"title\":\"New title\",\"rating\":4}").contains("exactly one of"));
+        assertTrue(callText("update_book", "{\"rating\":4}").contains("exactly one of"));
+        assertTrue(callText("update_book", "{" + id + "}").contains("No fields to change"));
+        assertTrue(callText("update_book", "{" + id + ",\"read_status\":null}").contains("read_status cannot be cleared"));
+        assertTrue(callText("update_book", "{" + id + ",\"progress\":101}").contains("between 0 and 100"));
+        assertTrue(callText("update_book", "{" + id + ",\"progress\":10.5}").contains("progress must be a whole number"));
+        assertTrue(callText("update_book", "{" + id + ",\"rating\":4,\"stars\":4}").contains("Unknown argument: stars"));
+        assertTrue(callText("update_book", "{\"id\":\"nope\",\"rating\":4}").contains("No book found"));
+        assertTrue(callText("update_book", "{\"title\":\"Missing\",\"rating\":4}").contains("No book found"));
+        assertEquals(6, only().getRating());
+        assertEquals("Dune", only().getTitle());
     }
 }
