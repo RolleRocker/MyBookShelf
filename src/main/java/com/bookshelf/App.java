@@ -100,7 +100,8 @@ public class App {
             repository,
             shelfRepository,
             seriesService,
-            seriesBookService
+            seriesBookService,
+            bookService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());

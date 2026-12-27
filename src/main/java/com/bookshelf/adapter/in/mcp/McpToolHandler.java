@@ -354,7 +354,7 @@ public class McpToolHandler {
         return m != null && m.toLowerCase(Locale.ROOT).contains("not found") ? m : "Series not found: " + name;
     }
 
-    private String formatNumber(double n) {
+    private static String formatNumber(double n) {
         return n == Math.floor(n) ? String.valueOf((long) n) : String.valueOf(n);
     }
 
@@ -397,6 +397,13 @@ public class McpToolHandler {
         tools.add(toolDef("get_book_by_isbn",
                 "Look up a book by its ISBN",
                 getBookByIsbnSchema()));
+        tools.add(toolDef("add_book",
+                "Add a book by title and author, or by ISBN alone. A book already on the shelf is reported, not added twice",
+                McpBookTools.addBookSchema()));
+        tools.add(toolDef("update_book",
+                "Change a book's read status, rating, progress, dates, review, format or series. Only given fields change. "
+                        + "If several books match, nothing changes and they are listed with ids",
+                McpBookTools.updateBookSchema()));
         tools.add(toolDef("get_bookshelf_stats",
                 "Get summary statistics: counts by read status and average rating",
                 emptySchema()));
@@ -423,7 +430,7 @@ public class McpToolHandler {
 
     // --- Formatting helpers ---
 
-    private String formatBook(Book b) {
+    static String formatBook(Book b) {
         StringBuilder sb = new StringBuilder();
         sb.append("Title: ").append(valueOrUnknown(b.getTitle())).append("\n");
         sb.append("Author: ").append(valueOrUnknown(b.getAuthor())).append("\n");
@@ -439,10 +446,21 @@ public class McpToolHandler {
         if (b.getReadingProgress() != null && b.getReadStatus() == ReadStatus.READING) {
             sb.append("Progress: ").append(b.getReadingProgress()).append("%\n");
         }
+        if (b.getFormat() != null) sb.append("Format: ").append(b.getFormat().name()).append("\n");
+        if (b.getSeries() != null) {
+            sb.append("Series: ").append(b.getSeries());
+            if (b.getSeriesNumber() != null) sb.append(" #").append(formatNumber(b.getSeriesNumber()));
+            sb.append("\n");
+        }
+        if (b.getStartedAt() != null) sb.append("Started: ").append(b.getStartedAt()).append("\n");
+        if (b.getFinishedAt() != null) sb.append("Finished: ").append(b.getFinishedAt()).append("\n");
+        if (b.getPurchasedAt() != null) sb.append("Bought: ").append(b.getPurchasedAt()).append("\n");
+        if (b.getReview() != null) sb.append("Review: ").append(b.getReview()).append("\n");
+        sb.append("ID: ").append(b.getId()).append("\n");
         return sb.toString().trim();
     }
 
-    private String formatBookOneLiner(Book b) {
+    static String formatBookOneLiner(Book b) {
         StringBuilder sb = new StringBuilder();
         sb.append(valueOrUnknown(b.getTitle()));
         if (b.getAuthor() != null) sb.append(" by ").append(b.getAuthor());
@@ -464,12 +482,12 @@ public class McpToolHandler {
         return sb.toString();
     }
 
-    private String valueOrUnknown(String value) {
+    private static String valueOrUnknown(String value) {
         return value != null ? value : "(unknown)";
     }
 
     /** Converts internal rating (0-10) to display string (e.g. "3.5" or "4"). */
-    private String displayRating(int internal) {
+    private static String displayRating(int internal) {
         if (internal % 2 == 0) {
             return String.valueOf(internal / 2);
         }

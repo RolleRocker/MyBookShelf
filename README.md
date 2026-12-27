@@ -21,7 +21,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Series overview** — per series: what you own, how far you've read, and hand-entered latest/upcoming releases and notes
 - **Purchase suggestions ("To buy")** — known books of your series that you don't own yet, split into out now and upcoming
 - **Audible sync** — `scripts/audible_sync.py` imports and updates audiobooks from an Audible library export and purchase history
-- **MCP integration** — query your bookshelf and maintain series data from Claude Code via natural language ("Do I have Dune?", "What should I buy next?")
+- **MCP integration** — query your bookshelf, add and update books, and maintain series data from Claude Code via natural language ("Do I have Dune?", "What should I buy next?")
 - **Dockerized** — single `docker compose up` to run the app and database together
 - **Authentication** — hand-built JWT (HMAC-SHA256) with `iss`/`aud` claims and `alg` header validation + PBKDF2 password hashing; browser sessions in an HttpOnly cookie; optional Google OAuth (Sign in with Google). Deny by default: only health, auth config, static files and cover images are public. A no-login **dev mode** for local use
 - **Reading statistics** — total books, by-status/by-genre breakdowns, average rating, pages read, finished-by-month, top authors
@@ -29,7 +29,7 @@ A personal bookshelf REST API built from scratch in Java 17 using only `java.net
 - **Subject filtering & pagination** — `?subject=` query param, backward-compatible paginated responses
 - **Security hardening** — security headers (CSP, X-Frame-Options, nosniff), CSRF checks, login rate limiting, slowloris protection, SSRF allowlist for image downloads (checked on every redirect), Transfer-Encoding rejection, CRLF sanitization, input length limits, CSV formula injection defense
 - **Hexagonal architecture** — domain layer has zero infrastructure dependencies; the layering is enforced by `ArchitectureTest`
-- **695 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
+- **703 automated tests** covering the full API surface, shelves, goals, series, suggestions, MCP protocol, auth, HTTP hardening, the frontend's rules, and the real PostgreSQL repositories
 
 ## Tech Stack
 
@@ -96,7 +96,7 @@ The UI shows a **Dev mode** badge and skips the login page, and `/mcp` works wit
 ./gradlew test
 ```
 
-666 of the 695 tests use in-memory repositories (no database needed). 29 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
+674 of the 703 tests use in-memory repositories (no database needed). 29 JDBC tests run the real migrations and repositories against PostgreSQL via Testcontainers and are skipped when Docker is unavailable; `FrontendSortTest` is skipped without Node. 10 integration tests (live Open Library) are excluded from the default run.
 
 ## API Reference
 
@@ -273,7 +273,7 @@ src/main/java/com/bookshelf/
 ├── adapter/
 │   ├── in/http/                          # Book, BookStats, BookCsv, Shelf, Goal, Auth, Series, SeriesBook controllers;
 │   │                                     # ControllerUtils, GsonFactory
-│   ├── in/mcp/                           # McpController (JSON-RPC), McpToolHandler (11 tools)
+│   ├── in/mcp/                           # McpController (JSON-RPC), McpToolHandler + McpBookTools (13 tools)
 │   ├── out/persistence/                  # Jdbc*Repository (PostgreSQL), InMemory*Repository (tests),
 │   │                                     # BookRowMapper, ShelfBookSort, DatabaseConfig (HikariCP + migrations)
 │   ├── out/enrichment/                   # OpenLibraryClient (+ Google Books fallback, SSRF-checked image downloads),
@@ -346,7 +346,7 @@ scripts/
 ## Testing
 
 ```bash
-# Run all tests (695; JDBC tests need Docker, FrontendSortTest needs Node)
+# Run all tests (703; JDBC tests need Docker, FrontendSortTest needs Node)
 ./gradlew test
 
 # Run integration tests (10 tests, requires network)
@@ -371,7 +371,7 @@ API tests start the server on a random port using `new ServerSocket(0)` with in-
 - Reading goals — CRUD, progress computation, pace tracking
 - Custom shelves — CRUD, book assignment, reordering, stats, edge cases
 - Authentication — register, login, JWT validation, protected endpoints, Google OAuth
-- MCP JSON-RPC protocol and all 11 tools
+- MCP JSON-RPC protocol and all 13 tools
 - Series overview, known series books and purchase suggestions
 - Formats, series numbers and purchase dates, including through CSV
 - Partial updates writing only the changed fields (concurrent edits and enrichment survive)
@@ -387,7 +387,7 @@ API tests start the server on a random port using `new ServerSocket(0)` with in-
 
 ## Claude MCP Integration
 
-MyBookShelf exposes an MCP (Model Context Protocol) endpoint at `POST /mcp` using the Streamable HTTP transport. This lets Claude Code query your bookshelf via natural language — "Do I have Dune?", "What am I currently reading?", "Show me all my sci-fi books." — and keep the series and purchase-suggestion data up to date.
+MyBookShelf exposes an MCP (Model Context Protocol) endpoint at `POST /mcp` using the Streamable HTTP transport. This lets Claude Code query your bookshelf via natural language — "Do I have Dune?", "What am I currently reading?", "Show me all my sci-fi books." — add books, change read status and ratings, and keep the series and purchase-suggestion data up to date.
 
 ### Prerequisites
 
@@ -427,6 +427,8 @@ If your server runs on a different port or host, update the URL accordingly. Use
 | `update_series` | "Note that book 5 of Cradle comes out in May" |
 | `list_purchase_suggestions` | "What should I buy next?" / "What's coming out soon?" |
 | `list_series_books` | "Which Expanse books exist, and which do I own?" |
+| `add_book` | "Add Dune by Frank Herbert, I want to read it" |
+| `update_book` | "I finished Unsouled today, 4.5 stars" |
 | `upsert_series_book` | "Add book 4 of Defiance of the Fall, out 2027-03-01" |
 | `delete_series_book` | "Remove book 9 from that series" |
 

@@ -3,6 +3,7 @@ package com.bookshelf.adapter.in.mcp;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.service.SeriesBookService;
+import com.bookshelf.domain.service.BookService;
 import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
@@ -23,6 +24,7 @@ public class McpController {
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(McpController.class);
 
     private final McpToolHandler toolHandler;
+    private final McpBookTools bookTools;
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository) {
         this(bookRepository, shelfRepository, null);
@@ -35,7 +37,15 @@ public class McpController {
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService, SeriesBookService seriesBookService) {
+        this(bookRepository, shelfRepository, seriesService, seriesBookService, null);
+    }
+
+    /** @param bookService null leaves add_book and update_book unavailable */
+    public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
+                         SeriesService seriesService, SeriesBookService seriesBookService,
+                         BookService bookService) {
         this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService, seriesBookService);
+        this.bookTools = new McpBookTools(bookRepository, bookService);
     }
 
     public HttpResponse handleMcp(HttpRequest request) {
@@ -119,6 +129,8 @@ public class McpController {
                 case "search_books" -> toolHandler.searchBooks(args);
                 case "list_books" -> toolHandler.listBooks(args);
                 case "get_book_by_isbn" -> toolHandler.getBookByIsbn(args);
+                case "add_book" -> bookTools.addBook(args);
+                case "update_book" -> bookTools.updateBook(args);
                 case "get_bookshelf_stats" -> toolHandler.getBookshelfStats(args);
                 case "list_series" -> toolHandler.listSeries(args);
                 case "update_series" -> toolHandler.updateSeries(args);
