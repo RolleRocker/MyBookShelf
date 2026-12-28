@@ -64,3 +64,16 @@ book.
 2. `McpBookTools`, wired through `McpController` and `App`.
 3. Update README, `.claude/rules/mcp.md` and the test counts.
 4. Full test suite, then a try-out against a throwaway database, never the real books.
+
+## Part 2: shelves
+
+`ShelfService` takes over the shelf rules from `ShelfController`; REST answers stay the same. New
+class `McpShelfTools`.
+
+- A shelf is given as `shelf`: its id or full name (ignoring case). An unknown name changes nothing
+  and the reply lists the shelves.
+- `save_shelf` without `shelf` creates; with `shelf` it changes only the given fields. A misspelled
+  shelf name can therefore never create a new shelf by mistake.
+- `add_to_shelf` and `remove_from_shelf` take one book, found as in `update_book`. Removing only
+  considers books on that shelf.
+- Sort order, reordering and deleting shelves stay in the app.

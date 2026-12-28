@@ -68,11 +68,4 @@ final class ControllerUtils {
             throw new IllegalStateException("SHA-256 is always available", e);
         }
     }
-
-    static HttpResponse validateStringLength(String value, String fieldName, int maxLength) {
-        if (value != null && value.length() > maxLength) {
-            return HttpResponse.badRequest(fieldName + " exceeds maximum length of " + maxLength);
-        }
-        return null;
-    }
 }

@@ -404,6 +404,19 @@ public class McpToolHandler {
                 "Change a book's read status, rating, progress, dates, review, format or series. Only given fields change. "
                         + "If several books match, nothing changes and they are listed with ids",
                 McpBookTools.updateBookSchema()));
+        tools.add(toolDef("list_shelves",
+                "List the shelves (collections), or the notes and books of one shelf",
+                McpShelfTools.listShelvesSchema()));
+        tools.add(toolDef("save_shelf",
+                "Create a shelf, or change the name, description, notes or color of the one given as shelf. "
+                        + "Only given fields change",
+                McpShelfTools.saveShelfSchema()));
+        tools.add(toolDef("add_to_shelf",
+                "Put one book from the library on a shelf. If several books match, nothing changes and they are listed with ids",
+                McpShelfTools.shelfAndBookSchema()));
+        tools.add(toolDef("remove_from_shelf",
+                "Take one book off a shelf. The book itself stays in the library",
+                McpShelfTools.shelfAndBookSchema()));
         tools.add(toolDef("get_bookshelf_stats",
                 "Get summary statistics: counts by read status and average rating",
                 emptySchema()));

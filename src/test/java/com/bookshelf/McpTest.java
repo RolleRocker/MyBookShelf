@@ -59,7 +59,7 @@ public class McpTest {
                     @Override public void loadCoverAsync(java.util.UUID id, String url) { }
                 }, java.time.Clock.systemDefaultZone());
         McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService,
-                new BookService(repository, null));
+                new BookService(repository, null), new com.bookshelf.domain.service.ShelfService(shelfRepository));
         GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
@@ -206,7 +206,7 @@ public class McpTest {
 
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonArray tools = json.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(13, tools.size());
+        assertEquals(17, tools.size());
 
         // Verify all tool names are present
         var toolNames = new java.util.HashSet<String>();
@@ -731,5 +731,117 @@ public class McpTest {
         assertTrue(callText("update_book", "{\"title\":\"Missing\",\"rating\":4}").contains("No book found"));
         assertEquals(6, only().getRating());
         assertEquals("Dune", only().getTitle());
+    }
+
+    // --- list_shelves / save_shelf / add_to_shelf / remove_from_shelf ---
+
+    private com.bookshelf.domain.model.Shelf onlyShelf() {
+        assertEquals(1, shelfRepository.findAll().size());
+        return shelfRepository.findById(shelfRepository.findAll().get(0).getId()).orElseThrow();
+    }
+
+    @Test
+    void x01_saveShelfCreatesAndChangesOnlyGivenFields() throws Exception {
+        String text = callText("save_shelf", "{\"name\":\" Space \",\"description\":\"Far out\",\"notes\":\"N\",\"color\":\"#112233\"}");
+        assertTrue(text.startsWith("Created:") && text.contains("Space") && text.contains(onlyShelf().getId().toString()), text);
+        assertEquals("Space", onlyShelf().getName());
+        assertEquals("#112233", onlyShelf().getColor());
+
+        text = callText("save_shelf", "{\"shelf\":\"space\",\"name\":\"Space opera\",\"notes\":null}");
+        assertTrue(text.startsWith("Updated:") && text.contains("Space opera"), text);
+        assertEquals("Space opera", onlyShelf().getName());
+        assertEquals("Far out", onlyShelf().getDescription());
+        assertNull(onlyShelf().getNotes());
+
+        callText("save_shelf", "{\"shelf\":\"" + onlyShelf().getId() + "\",\"color\":\"#445566\"}");
+        assertEquals("#445566", onlyShelf().getColor());
+    }
+
+    @Test
+    void x02_saveShelfErrorsChangeNothing() throws Exception {
+        callText("save_shelf", "{\"name\":\"Space\",\"color\":\"#112233\"}");
+        assertTrue(callText("save_shelf", "{\"name\":\"SPACE\"}").contains("Shelf name already exists"));
+        assertTrue(callText("save_shelf", "{}").contains("name is required"));
+        assertTrue(callText("save_shelf", "{\"name\":\"" + "x".repeat(101) + "\"}").contains("100 characters"));
+        assertTrue(callText("save_shelf", "{\"name\":\"New\",\"color\":\"red\"}").contains("Invalid color"));
+        assertTrue(callText("save_shelf", "{\"name\":\"New\",\"colour\":\"#112233\"}").contains("Unknown argument: colour"));
+        String missing = callText("save_shelf", "{\"shelf\":\"Spase\",\"notes\":\"x\"}");
+        assertTrue(missing.contains("No shelf") && missing.contains("Space"), missing);
+        assertTrue(callText("save_shelf", "{\"shelf\":\"Space\"}").contains("No fields to change"));
+        assertTrue(callText("save_shelf", "{\"shelf\":\"Space\",\"name\":null}").contains("name is required"));
+        assertTrue(callText("save_shelf", "{\"shelf\":\"Space\",\"color\":null}").contains("color cannot be cleared"));
+        assertTrue(callText("save_shelf", "{\"shelf\":\"Space\",\"name\":\"Changed\",\"color\":\"red\"}").contains("Invalid color"));
+        assertEquals("Space", onlyShelf().getName());
+        assertEquals("#112233", onlyShelf().getColor());
+        assertNull(onlyShelf().getNotes());
+    }
+
+    @Test
+    void x03_listShelvesAndTheBooksOnOne() throws Exception {
+        assertEquals("No shelves.", callText("list_shelves", "{}"));
+        callText("save_shelf", "{\"name\":\"Space\",\"description\":\"Far out\",\"notes\":\"Read soon\"}");
+        callText("save_shelf", "{\"name\":\"Empty\"}");
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"B. V. Larson\"}");
+        callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\"}");
+        callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Dune\"}");
+        String all = callText("list_shelves", "{}");
+        assertTrue(all.contains("Space (2 books)") && all.contains("Far out") && all.contains("Empty (0 books)"), all);
+        assertFalse(all.contains("Dune"), all);
+        String one = callText("list_shelves", "{\"shelf\":\"space\"}");
+        assertTrue(one.contains("Read soon") && one.contains("1. Swarm by B. V. Larson") && one.contains("2. Dune"), one);
+        assertTrue(callText("list_shelves", "{\"shelf\":\"Nope\"}").contains("No shelf"));
+        assertTrue(callText("list_shelves", "{\"name\":\"Space\"}").contains("Unknown argument: name"));
+    }
+
+    @Test
+    void x04_addToShelfAndRemoveFromShelf() throws Exception {
+        callText("save_shelf", "{\"name\":\"Space\"}");
+        callText("add_book", "{\"title\":\"Dune\",\"author\":\"Frank Herbert\"}");
+        String args = "{\"shelf\":\"space\",\"title\":\"dune\"}";
+        String added = callText("add_to_shelf", args);
+        assertTrue(added.contains("Dune") && added.contains("Space"), added);
+        assertEquals(1, onlyShelf().getBookCount());
+        String again = callText("add_to_shelf", args);
+        assertTrue(again.startsWith("Nothing changed") && again.contains("already on"), again);
+        assertEquals(1, onlyShelf().getBookCount());
+
+        assertTrue(callText("remove_from_shelf", args).contains("Dune"));
+        assertEquals(0, onlyShelf().getBookCount());
+        assertEquals("Dune", only().getTitle());
+        String notThere = callText("remove_from_shelf", args);
+        assertTrue(notThere.startsWith("Nothing changed") && notThere.contains("not on"), notThere);
+    }
+
+    @Test
+    void x05_unclearShelfOrBookChangesNothing() throws Exception {
+        callText("save_shelf", "{\"name\":\"Space\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"B. V. Larson\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"Guy Garcia\"}");
+        String several = callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\"}");
+        assertTrue(several.startsWith("Nothing changed") && several.contains("Guy Garcia") && several.contains("(id "), several);
+        assertTrue(callText("add_to_shelf", "{\"title\":\"Swarm\"}").contains("shelf is required"));
+        assertTrue(callText("add_to_shelf", "{\"shelf\":\"Nope\",\"title\":\"Swarm\"}").contains("No shelf"));
+        assertTrue(callText("add_to_shelf", "{\"shelf\":\"Space\"}").contains("exactly one of"));
+        assertTrue(callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Missing\"}").contains("No book found"));
+        assertTrue(callText("add_to_shelf", "{\"shelf\":\"Space\",\"titel\":\"Swarm\"}").contains("Unknown argument: titel"));
+        assertEquals(0, onlyShelf().getBookCount());
+    }
+
+    @Test
+    void x06_removeFromShelfOnlyLooksAtBooksOnThatShelf() throws Exception {
+        callText("save_shelf", "{\"name\":\"Space\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"B. V. Larson\"}");
+        callText("add_book", "{\"title\":\"Swarm\",\"author\":\"Guy Garcia\"}");
+        callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\",\"author\":\"Larson\"}");
+        String one = callText("remove_from_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\"}");
+        assertTrue(one.contains("Larson"), one);
+        assertEquals(0, onlyShelf().getBookCount());
+
+        callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\",\"author\":\"Larson\"}");
+        callText("add_to_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\",\"author\":\"Garcia\"}");
+        String both = callText("remove_from_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\"}");
+        assertTrue(both.startsWith("Nothing changed"), both);
+        assertEquals(2, onlyShelf().getBookCount());
     }
 }
