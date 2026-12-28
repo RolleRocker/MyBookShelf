@@ -23,6 +23,7 @@ import com.bookshelf.adapter.out.persistence.JdbcSeriesRepository;
 import com.bookshelf.adapter.out.persistence.JdbcShelfRepository;
 import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.SeriesService;
+import com.bookshelf.domain.service.ShelfService;
 import com.bookshelf.adapter.out.persistence.JdbcUserRepository;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.GoalRepository;
@@ -74,9 +75,11 @@ public class App {
         );
         BookStatsController statsController = new BookStatsController(repository);
         BookCsvController csvController = new BookCsvController(repository, bookService);
+        ShelfService shelfService = new ShelfService(shelfRepository);
         ShelfController shelfController = new ShelfController(
             shelfRepository,
-            repository
+            repository,
+            shelfService
         );
         GoalRepository goalRepository = new JdbcGoalRepository(
             dbConfig.getDataSource()
@@ -101,7 +104,8 @@ public class App {
             shelfRepository,
             seriesService,
             seriesBookService,
-            bookService
+            bookService,
+            shelfService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());

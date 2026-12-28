@@ -5,6 +5,7 @@ import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.BookService;
 import com.bookshelf.domain.service.SeriesService;
+import com.bookshelf.domain.service.ShelfService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
 import com.google.gson.JsonArray;
@@ -25,6 +26,7 @@ public class McpController {
 
     private final McpToolHandler toolHandler;
     private final McpBookTools bookTools;
+    private final McpShelfTools shelfTools;
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository) {
         this(bookRepository, shelfRepository, null);
@@ -37,15 +39,19 @@ public class McpController {
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService, SeriesBookService seriesBookService) {
-        this(bookRepository, shelfRepository, seriesService, seriesBookService, null);
+        this(bookRepository, shelfRepository, seriesService, seriesBookService, null, null);
     }
 
-    /** @param bookService null leaves add_book and update_book unavailable */
+    /**
+     * @param bookService null leaves add_book and update_book unavailable
+     * @param shelfService null leaves the tools that change shelves unavailable
+     */
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService, SeriesBookService seriesBookService,
-                         BookService bookService) {
+                         BookService bookService, ShelfService shelfService) {
         this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService, seriesBookService);
         this.bookTools = new McpBookTools(bookRepository, bookService);
+        this.shelfTools = new McpShelfTools(shelfRepository, shelfService, bookTools);
     }
 
     public HttpResponse handleMcp(HttpRequest request) {
@@ -131,6 +137,10 @@ public class McpController {
                 case "get_book_by_isbn" -> toolHandler.getBookByIsbn(args);
                 case "add_book" -> bookTools.addBook(args);
                 case "update_book" -> bookTools.updateBook(args);
+                case "list_shelves" -> shelfTools.listShelves(args);
+                case "save_shelf" -> shelfTools.saveShelf(args);
+                case "add_to_shelf" -> shelfTools.addToShelf(args);
+                case "remove_from_shelf" -> shelfTools.removeFromShelf(args);
                 case "get_bookshelf_stats" -> toolHandler.getBookshelfStats(args);
                 case "list_series" -> toolHandler.listSeries(args);
                 case "update_series" -> toolHandler.updateSeries(args);

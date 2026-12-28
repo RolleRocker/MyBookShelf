@@ -1389,4 +1389,24 @@ public class ShelfApiTest {
         // Should reject or handle gracefully
         assertTrue(resp.statusCode() == 400 || resp.statusCode() == 200);
     }
+
+    @Test
+    void t65_rejectedUpdateChangesNothing() throws Exception {
+        String id = createShelfAndGetId("Before");
+        HttpResponse<String> resp = put("/shelves/" + id, "{\"name\":\"After\",\"notes\":\"n\",\"color\":\"red\"}");
+        assertEquals(400, resp.statusCode());
+        assertTrue(get("/shelves/" + id).body().contains("\"name\":\"Before\""));
+    }
+
+    @Test
+    void t66_updateRulesMatchCreate() throws Exception {
+        String id = createShelfAndGetId("One");
+        createShelfAndGetId("Two");
+        assertEquals(409, put("/shelves/" + id, "{\"name\":\" two \"}").statusCode());
+        assertEquals(400, put("/shelves/" + id, "{\"name\":null}").statusCode());
+        assertEquals(400, put("/shelves/" + id, "{\"description\":\"" + "d".repeat(2001) + "\"}").statusCode());
+        assertEquals(400, put("/shelves/" + id, "{\"sortDirection\":\"up\"}").statusCode());
+        assertEquals(200, put("/shelves/" + id, "{\"name\":\"ONE\",\"color\":null}").statusCode());
+        assertEquals(404, put("/shelves/" + java.util.UUID.randomUUID(), "not json").statusCode());
+    }
 }

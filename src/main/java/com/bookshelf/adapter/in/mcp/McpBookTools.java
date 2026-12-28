@@ -50,7 +50,7 @@ class McpBookTools {
     String addBook(JsonObject args) {
         if (bookService == null) return "Adding books is not available.";
         try {
-            rejectUnknown(args, Set.of("title", "author", "isbn", "allow_duplicate"));
+            rejectUnknown(args, FIELDS.keySet(), Set.of("title", "author", "isbn", "allow_duplicate"));
             Book book = new Book();
             book.setTitle(text(args, "title"));
             book.setAuthor(text(args, "author"));
@@ -75,7 +75,7 @@ class McpBookTools {
     String updateBook(JsonObject args) {
         if (bookService == null) return "Updating books is not available.";
         try {
-            rejectUnknown(args, Set.of("id", "isbn", "title", "author"));
+            rejectUnknown(args, FIELDS.keySet(), Set.of("id", "isbn", "title", "author"));
             Set<String> changed = new HashSet<>();
             FIELDS.forEach((arg, property) -> { if (args.has(arg)) changed.add(property); });
             if (changed.isEmpty()) return "Nothing changed: No fields to change were given.";
@@ -102,7 +102,7 @@ class McpBookTools {
     // ---- finding the book ----
 
     /** The books that match the given id, ISBN or full title. */
-    private List<Book> find(JsonObject args) {
+    List<Book> find(JsonObject args) {
         String id = text(args, "id");
         String isbn = isbn(args);
         String title = text(args, "title");
@@ -119,7 +119,8 @@ class McpBookTools {
         }).toList();
     }
 
-    private String notOne(JsonObject args, List<Book> matches) {
+    /** What to answer when the match is not exactly one book. */
+    String notOne(JsonObject args, List<Book> matches) {
         if (!matches.isEmpty()) {
             return "Nothing changed: " + matches.size() + " books match. Use the id of the right one.\n"
                 + candidates(matches);
@@ -159,9 +160,10 @@ class McpBookTools {
     // ---- arguments ----
 
     /** A misspelled argument must not be silently ignored. */
-    private static void rejectUnknown(JsonObject args, Set<String> others) {
+    @SafeVarargs
+    static void rejectUnknown(JsonObject args, Set<String>... allowed) {
         for (String key : args.keySet()) {
-            if (!FIELDS.containsKey(key) && !others.contains(key)) {
+            if (Arrays.stream(allowed).noneMatch(names -> names.contains(key))) {
                 throw new IllegalArgumentException("Unknown argument: " + key);
             }
         }
@@ -190,7 +192,8 @@ class McpBookTools {
         if (args.has("series_number")) book.setSeriesNumber(number(args, "series_number"));
     }
 
-    private static String text(JsonObject args, String key) {
+    /** The trimmed text, or null if absent, null or blank. */
+    static String text(JsonObject args, String key) {
         JsonElement value = args.get(key);
         if (value == null || value.isJsonNull()) return null;
         if (!value.isJsonPrimitive()) throw new IllegalArgumentException(key + " must be text");
@@ -263,7 +266,7 @@ class McpBookTools {
         prop(props, "series_number", "number", "Number in the series, e.g. 3 or 2.5" + clears);
     }
 
-    private static void prop(JsonObject props, String name, String type, String description, Object... allowed) {
+    static void prop(JsonObject props, String name, String type, String description, Object... allowed) {
         JsonObject prop = new JsonObject();
         prop.addProperty("type", type);
         prop.addProperty("description", description);
@@ -275,7 +278,7 @@ class McpBookTools {
         props.add(name, prop);
     }
 
-    private static JsonObject schema(JsonObject props) {
+    static JsonObject schema(JsonObject props) {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
         schema.add("properties", props);

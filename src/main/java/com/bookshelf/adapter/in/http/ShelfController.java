@@ -1,9 +1,12 @@
 package com.bookshelf.adapter.in.http;
 
+import com.bookshelf.domain.exception.BookValidationException;
+import com.bookshelf.domain.exception.DuplicateShelfException;
 import com.bookshelf.domain.model.Book;
 import com.bookshelf.domain.model.Shelf;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
+import com.bookshelf.domain.service.ShelfService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
 import com.google.gson.Gson;
@@ -15,30 +18,26 @@ import com.google.gson.JsonParser;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 public class ShelfController {
 
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(ShelfController.class);
 
-    private static final String DEFAULT_COLOR = "#C4975A";
-    private static final int MAX_NAME_LENGTH = 100;
-    private static final int MAX_DESCRIPTION_LENGTH = 2000;
-    private static final int MAX_NOTES_LENGTH = 5000;
-    private static final Set<String> VALID_SORT_FIELDS = Set.of("custom", "title", "author", "rating", "created", "purchased");
-    private static final Set<String> VALID_SORT_DIRECTIONS = Set.of("asc", "desc");
-    private static final java.util.regex.Pattern HEX_COLOR_PATTERN =
-            java.util.regex.Pattern.compile("^#[0-9a-fA-F]{6}$");
-
     private final ShelfRepository shelfRepository;
     private final BookRepository bookRepository;
+    private final ShelfService shelfService;
     private final Gson gson;
 
     public ShelfController(ShelfRepository shelfRepository, BookRepository bookRepository) {
+        this(shelfRepository, bookRepository, new ShelfService(shelfRepository));
+    }
+
+    public ShelfController(ShelfRepository shelfRepository, BookRepository bookRepository,
+                           ShelfService shelfService) {
         this.shelfRepository = shelfRepository;
         this.bookRepository = bookRepository;
+        this.shelfService = shelfService;
         this.gson = GsonFactory.create();
     }
 
@@ -60,60 +59,12 @@ public class ShelfController {
         JsonObject json = ControllerUtils.parseJsonBody(request.getBody());
         if (json == null) return HttpResponse.badRequest("Invalid JSON");
 
-        // Validate name
-        String name = getStringField(json, "name");
-        String nameError = validateName(name);
-        if (nameError != null) return HttpResponse.badRequest(nameError);
-
-        // Check case-insensitive uniqueness
-        if (isNameTaken(name, null)) {
-            return HttpResponse.conflict("Shelf name already exists");
-        }
-
-        // Validate color
-        String color = getStringField(json, "color");
-        if (color != null) {
-            if (!HEX_COLOR_PATTERN.matcher(color).matches()) {
-                return HttpResponse.badRequest("Invalid color format (must be #RRGGBB)");
-            }
-        } else {
-            color = DEFAULT_COLOR;
-        }
-
-        // Validate sortField / sortDirection if provided
-        String sortField = getStringField(json, "sortField");
-        if (sortField != null && !VALID_SORT_FIELDS.contains(sortField)) {
-            return HttpResponse.badRequest("Invalid sortField");
-        }
-        String sortDirection = getStringField(json, "sortDirection");
-        if (sortDirection != null && !VALID_SORT_DIRECTIONS.contains(sortDirection)) {
-            return HttpResponse.badRequest("Invalid sortDirection");
-        }
-
-        String description = getStringField(json, "description");
-        HttpResponse descErr = validateStringLength(description, "description", MAX_DESCRIPTION_LENGTH);
-        if (descErr != null) return descErr;
-        String notes = getStringField(json, "notes");
-        HttpResponse notesErr = validateStringLength(notes, "notes", MAX_NOTES_LENGTH);
-        if (notesErr != null) return notesErr;
-
         try {
-            Shelf shelf = new Shelf();
-            shelf.setId(UUID.randomUUID());
-            shelf.setName(name.trim());
-            shelf.setDescription(description);
-            shelf.setNotes(notes);
-            shelf.setColor(color);
-            shelf.setSortField(sortField != null ? sortField : "custom");
-            shelf.setSortDirection(sortDirection != null ? sortDirection : "asc");
-            shelf.setPosition(shelfRepository.getMaxShelfPosition() + 1);
-
-            Instant now = Instant.now();
-            shelf.setCreatedAt(now);
-            shelf.setUpdatedAt(now);
-
-            Shelf saved = shelfRepository.save(shelf);
-            return HttpResponse.created(shelfToListJson(saved).toString());
+            return HttpResponse.created(shelfToListJson(shelfService.create(parseShelf(json))).toString());
+        } catch (DuplicateShelfException e) {
+            return HttpResponse.conflict(e.getMessage());
+        } catch (BookValidationException e) {
+            return HttpResponse.badRequest(e.getMessage());
         } catch (RuntimeException e) {
             logger.error("Error in handleCreateShelf", e);
             return HttpResponse.internalServerError("Internal server error");
@@ -138,68 +89,21 @@ public class ShelfController {
         UUID id = ControllerUtils.parseUuid(request.getPathParams().get("id"));
         if (id == null) return HttpResponse.notFound("Shelf not found");
 
-        var existing = shelfRepository.findById(id);
-        if (existing.isEmpty()) {
-            return HttpResponse.notFound("Shelf not found");
-        }
-
-        Shelf shelf = existing.get();
-
         JsonObject json = ControllerUtils.parseJsonBody(request.getBody());
-        if (json == null) return HttpResponse.badRequest("Invalid JSON");
-
-        // Validate name if provided
-        if (json.has("name")) {
-            String name = getStringField(json, "name");
-            String nameError = validateName(name);
-            if (nameError != null) return HttpResponse.badRequest(nameError);
-
-            if (isNameTaken(name, id)) {
-                return HttpResponse.conflict("Shelf name already exists");
-            }
-            shelf.setName(name.trim());
-        }
-
-        if (json.has("description")) {
-            String desc = json.get("description").isJsonNull() ? null : json.get("description").getAsString();
-            HttpResponse descErr = validateStringLength(desc, "description", MAX_DESCRIPTION_LENGTH);
-            if (descErr != null) return descErr;
-            shelf.setDescription(desc);
-        }
-        if (json.has("notes")) {
-            String notes = json.get("notes").isJsonNull() ? null : json.get("notes").getAsString();
-            HttpResponse notesErr = validateStringLength(notes, "notes", MAX_NOTES_LENGTH);
-            if (notesErr != null) return notesErr;
-            shelf.setNotes(notes);
-        }
-        if (json.has("color")) {
-            String color = getStringField(json, "color");
-            if (color != null && !HEX_COLOR_PATTERN.matcher(color).matches()) {
-                return HttpResponse.badRequest("Invalid color format (must be #RRGGBB)");
-            }
-            shelf.setColor(color != null ? color : shelf.getColor());
-        }
-        if (json.has("sortField")) {
-            String sf = getStringField(json, "sortField");
-            if (sf != null && !VALID_SORT_FIELDS.contains(sf)) {
-                return HttpResponse.badRequest("Invalid sortField");
-            }
-            shelf.setSortField(sf != null ? sf : shelf.getSortField());
-        }
-        if (json.has("sortDirection")) {
-            String sd = getStringField(json, "sortDirection");
-            if (sd != null && !VALID_SORT_DIRECTIONS.contains(sd)) {
-                return HttpResponse.badRequest("Invalid sortDirection");
-            }
-            shelf.setSortDirection(sd != null ? sd : shelf.getSortDirection());
+        if (json == null) {
+            return shelfRepository.findById(id).isEmpty()
+                    ? HttpResponse.notFound("Shelf not found")
+                    : HttpResponse.badRequest("Invalid JSON");
         }
 
         try {
-            shelf.setUpdatedAt(Instant.now());
-            var updated = shelfRepository.update(id, shelf);
-            return updated
+            return shelfService.update(id, parseShelf(json), json.keySet())
                     .map(s -> HttpResponse.ok(shelfToListJson(s).toString()))
                     .orElse(HttpResponse.notFound("Shelf not found"));
+        } catch (DuplicateShelfException e) {
+            return HttpResponse.conflict(e.getMessage());
+        } catch (BookValidationException e) {
+            return HttpResponse.badRequest(e.getMessage());
         } catch (RuntimeException e) {
             logger.error("Error in handleUpdateShelf", e);
             return HttpResponse.internalServerError("Internal server error");
@@ -249,12 +153,10 @@ public class ShelfController {
             return HttpResponse.notFound("Book not found");
         }
 
-        if (shelfRepository.hasBook(shelfId, bookId)) {
-            return HttpResponse.conflict("Book already on shelf");
-        }
-
         try {
-            shelfRepository.addBook(shelfId, bookId);
+            if (!shelfService.addBook(shelfId, bookId)) {
+                return HttpResponse.conflict("Book already on shelf");
+            }
             int position = shelfRepository.getMaxBookPosition(shelfId);
 
             JsonObject response = new JsonObject();
@@ -281,11 +183,9 @@ public class ShelfController {
                 return HttpResponse.notFound("Shelf not found");
             }
 
-            if (!shelfRepository.hasBook(shelfId, bookId)) {
+            if (!shelfService.removeBook(shelfId, bookId)) {
                 return HttpResponse.notFound("Book not on shelf");
             }
-
-            shelfRepository.removeBook(shelfId, bookId);
             return HttpResponse.noContent();
         } catch (RuntimeException e) {
             logger.error("Error in handleRemoveBook", e);
@@ -455,24 +355,15 @@ public class ShelfController {
         return GsonFactory.getStringField(json, field);
     }
 
-    private HttpResponse validateStringLength(String value, String fieldName, int maxLength) {
-        return ControllerUtils.validateStringLength(value, fieldName, maxLength);
-    }
-
-    private String validateName(String name) {
-        if (name == null || name.isBlank()) {
-            return "name is required";
-        }
-        if (name.trim().length() > MAX_NAME_LENGTH) {
-            return "name must be 100 characters or fewer";
-        }
-        return null;
-    }
-
-    private boolean isNameTaken(String name, UUID excludeId) {
-        String lower = name.trim().toLowerCase();
-        return shelfRepository.findAll().stream()
-                .anyMatch(s -> s.getName().toLowerCase().equals(lower)
-                        && (excludeId == null || !s.getId().equals(excludeId)));
+    /** The shelf fields in the body; absent and null are both null here. */
+    private Shelf parseShelf(JsonObject json) {
+        Shelf shelf = new Shelf();
+        shelf.setName(getStringField(json, "name"));
+        shelf.setDescription(getStringField(json, "description"));
+        shelf.setNotes(getStringField(json, "notes"));
+        shelf.setColor(getStringField(json, "color"));
+        shelf.setSortField(getStringField(json, "sortField"));
+        shelf.setSortDirection(getStringField(json, "sortDirection"));
+        return shelf;
     }
 }
