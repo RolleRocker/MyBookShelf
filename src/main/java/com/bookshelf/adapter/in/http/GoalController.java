@@ -1,46 +1,42 @@
 package com.bookshelf.adapter.in.http;
 
+import com.bookshelf.domain.exception.BookValidationException;
 import com.bookshelf.domain.exception.DuplicateGoalException;
-import com.bookshelf.domain.model.Book;
-import com.bookshelf.domain.model.ReadStatus;
-import com.bookshelf.domain.model.ReadingGoal;
+import com.bookshelf.domain.model.GoalProgress;
 import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.GoalRepository;
+import com.bookshelf.domain.service.GoalService;
 import com.bookshelf.framework.http.HttpRequest;
 import com.bookshelf.framework.http.HttpResponse;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.Year;
-import java.util.List;
-import java.util.UUID;
+import java.time.Clock;
 
 public class GoalController {
 
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(GoalController.class);
 
-    private static final int MIN_GOAL_YEAR = 2000;
-    private static final int MAX_GOAL_YEAR = 2100;
-
     private final GoalRepository goalRepository;
-    private final BookRepository bookRepository;
+    private final GoalService goalService;
     private final Gson gson;
 
     public GoalController(GoalRepository goalRepository, BookRepository bookRepository) {
+        this(goalRepository, new GoalService(goalRepository, bookRepository, Clock.systemDefaultZone()));
+    }
+
+    public GoalController(GoalRepository goalRepository, GoalService goalService) {
         this.goalRepository = goalRepository;
-        this.bookRepository = bookRepository;
+        this.goalService = goalService;
         this.gson = GsonFactory.create();
     }
 
     public HttpResponse handleGetGoals(HttpRequest request) {
         try {
-            List<ReadingGoal> goals = goalRepository.findAll();
             JsonArray arr = new JsonArray();
-            for (ReadingGoal goal : goals) {
-                arr.add(enrichGoalJson(goal));
+            for (GoalProgress goal : goalService.list()) {
+                arr.add(toJson(goal));
             }
             return HttpResponse.ok(arr.toString());
         } catch (RuntimeException e) {
@@ -57,8 +53,8 @@ public class GoalController {
             } catch (NumberFormatException e) {
                 return HttpResponse.notFound("Goal not found");
             }
-            return goalRepository.findByYear(year)
-                .map(goal -> HttpResponse.ok(enrichGoalJson(goal).toString()))
+            return goalService.find(year)
+                .map(goal -> HttpResponse.ok(toJson(goal).toString()))
                 .orElse(HttpResponse.notFound("Goal not found"));
         } catch (RuntimeException e) {
             logger.error("Error in handleGetGoal", e);
@@ -89,24 +85,10 @@ public class GoalController {
             return HttpResponse.badRequest("target must be a valid integer");
         }
 
-        if (year < MIN_GOAL_YEAR || year > MAX_GOAL_YEAR) {
-            return HttpResponse.badRequest("year must be between " + MIN_GOAL_YEAR + " and " + MAX_GOAL_YEAR);
-        }
-        if (target < 1) {
-            return HttpResponse.badRequest("target must be at least 1");
-        }
-
         try {
-            ReadingGoal goal = new ReadingGoal();
-            goal.setId(UUID.randomUUID());
-            goal.setYear(year);
-            goal.setTarget(target);
-            Instant now = Instant.now();
-            goal.setCreatedAt(now);
-            goal.setUpdatedAt(now);
-
-            goalRepository.save(goal);
-            return HttpResponse.created(enrichGoalJson(goal).toString());
+            return HttpResponse.created(toJson(goalService.create(year, target)).toString());
+        } catch (BookValidationException e) {
+            return HttpResponse.badRequest(e.getMessage());
         } catch (DuplicateGoalException e) {
             return HttpResponse.conflict("Goal for year " + year + " already exists");
         } catch (RuntimeException e) {
@@ -137,14 +119,12 @@ public class GoalController {
             return HttpResponse.badRequest("target must be a valid integer");
         }
 
-        if (target < 1) {
-            return HttpResponse.badRequest("target must be at least 1");
-        }
-
         try {
-            return goalRepository.update(year, target)
-                .map(goal -> HttpResponse.ok(enrichGoalJson(goal).toString()))
+            return goalService.update(year, target)
+                .map(goal -> HttpResponse.ok(toJson(goal).toString()))
                 .orElse(HttpResponse.notFound("Goal not found"));
+        } catch (BookValidationException e) {
+            return HttpResponse.badRequest(e.getMessage());
         } catch (RuntimeException e) {
             logger.error("Error in handleUpdateGoal", e);
             return HttpResponse.internalServerError("Internal server error");
@@ -169,60 +149,12 @@ public class GoalController {
         }
     }
 
-    private int countFinishedInYear(int year) {
-        Instant start = Instant.parse(year + "-01-01T00:00:00Z");
-        Instant end = Instant.parse((year + 1) + "-01-01T00:00:00Z");
-        return (int) bookRepository.findAll().stream()
-            .filter(b -> b.getReadStatus() == ReadStatus.FINISHED)
-            .filter(b -> {
-                // Prefer finishedAt date, fall back to createdAt
-                String finishedAt = b.getFinishedAt();
-                if (finishedAt != null) {
-                    try {
-                        int finishedYear = Integer.parseInt(finishedAt.substring(0, 4));
-                        return finishedYear == year;
-                    } catch (NumberFormatException | StringIndexOutOfBoundsException e) {
-                        // fall through to createdAt
-                    }
-                }
-                return b.getCreatedAt() != null
-                    && !b.getCreatedAt().isBefore(start)
-                    && b.getCreatedAt().isBefore(end);
-            })
-            .count();
-    }
-
-    private JsonObject enrichGoalJson(ReadingGoal goal) {
-        JsonObject obj = JsonParser.parseString(gson.toJson(goal)).getAsJsonObject();
-        int progress = countFinishedInYear(goal.getYear());
-        int percentage = Math.min(100, goal.getTarget() > 0 ? (progress * 100) / goal.getTarget() : 0);
-
-        // Compute on-pace
-        LocalDate today = LocalDate.now();
-        int currentYear = today.getYear();
-        boolean onPace;
-        int paceDelta;
-        if (goal.getYear() < currentYear) {
-            // Past year
-            onPace = progress >= goal.getTarget();
-            paceDelta = progress - goal.getTarget();
-        } else if (goal.getYear() > currentYear) {
-            // Future year
-            onPace = progress >= goal.getTarget();
-            paceDelta = progress - goal.getTarget();
-        } else {
-            // Current year
-            int dayOfYear = today.getDayOfYear();
-            int daysInYear = Year.of(currentYear).length();
-            double expectedByNow = (double) goal.getTarget() * dayOfYear / daysInYear;
-            onPace = progress >= expectedByNow;
-            paceDelta = progress - (int) Math.ceil(expectedByNow);
-        }
-
-        obj.addProperty("progress", progress);
-        obj.addProperty("percentage", percentage);
-        obj.addProperty("onPace", onPace);
-        obj.addProperty("paceDelta", paceDelta);
+    private JsonObject toJson(GoalProgress p) {
+        JsonObject obj = JsonParser.parseString(gson.toJson(p.goal())).getAsJsonObject();
+        obj.addProperty("progress", p.progress());
+        obj.addProperty("percentage", p.percentage());
+        obj.addProperty("onPace", p.onPace());
+        obj.addProperty("paceDelta", p.paceDelta());
         return obj;
     }
 }

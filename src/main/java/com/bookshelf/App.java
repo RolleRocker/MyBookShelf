@@ -31,6 +31,7 @@ import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.port.out.TokenService;
 import com.bookshelf.domain.port.out.UserRepository;
 import com.bookshelf.domain.service.BookService;
+import com.bookshelf.domain.service.GoalService;
 import com.bookshelf.framework.http.AuthMiddleware;
 import com.bookshelf.framework.http.HttpServer;
 import com.bookshelf.framework.http.LocalOnlyGuard;
@@ -84,9 +85,10 @@ public class App {
         GoalRepository goalRepository = new JdbcGoalRepository(
             dbConfig.getDataSource()
         );
+        GoalService goalService = new GoalService(goalRepository, repository, Clock.systemDefaultZone());
         GoalController goalController = new GoalController(
             goalRepository,
-            repository
+            goalService
         );
         JdbcSeriesBookRepository seriesBookRepository = new JdbcSeriesBookRepository(dbConfig.getDataSource());
         SeriesService seriesService = new SeriesService(
@@ -105,7 +107,8 @@ public class App {
             seriesService,
             seriesBookService,
             bookService,
-            shelfService
+            shelfService,
+            goalService
         );
         JwtUtil jwtUtil = new JwtUtil();
         UserRepository userRepository = new JdbcUserRepository(dbConfig.getDataSource());

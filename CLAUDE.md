@@ -43,7 +43,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 
 ## Key Design Decisions
 
-- **Book rules live in `BookService`** — validation, rating scale, status dates, when to enrich. Every inbound adapter (REST, CSV import) goes through it; controllers only parse input into a `Book`. `ShelfService` does the same for shelves (REST and MCP); reordering and deleting shelves are REST only
+- **Book rules live in `BookService`** — validation, rating scale, status dates, when to enrich. Every inbound adapter (REST, CSV import) goes through it; controllers only parse input into a `Book`. `ShelfService` does the same for shelves (REST and MCP); reordering and deleting shelves are REST only. `GoalService` holds the reading-goal rules and the progress calculation
 - **PUT = partial update** — only fields present are overwritten; missing fields unchanged; explicit `null` clears
 - **Gson via `GsonFactory` singleton** — `serializeNulls()`, custom `Instant` serializer (ISO-8601). All controllers share this instance
 - **Rating** — half-star scale 0.5–5.0 in 0.5 steps. Stored internally as Integer 0–10 (doubled). `0` = not rated (default, cannot be explicitly set). `rating`/`pageCount`/`readingProgress` use boxed `Integer` for nullable partial updates
