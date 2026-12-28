@@ -77,3 +77,13 @@ class `McpShelfTools`.
 - `add_to_shelf` and `remove_from_shelf` take one book, found as in `update_book`. Removing only
   considers books on that shelf.
 - Sort order, reordering and deleting shelves stay in the app.
+
+## Part 3: reading goals
+
+`GoalService` takes over the goal rules and the progress calculation from `GoalController`; REST
+answers stay the same. New class `McpGoalTools`.
+
+- `list_goals` shows every goal with books finished, percentage and pace.
+- `set_goal` takes `target` and an optional `year` (default this year). It creates the goal, or
+  replaces the target and says what it was before.
+- Deleting a goal stays in the app.

@@ -41,6 +41,7 @@ public class McpTest {
     private static InMemoryBookRepository repository;
     private static InMemoryShelfRepository shelfRepository;
     private static InMemorySeriesRepository seriesRepository;
+    private static final InMemoryGoalRepository goalRepository = new InMemoryGoalRepository();
     private static int port;
     private static String authToken;
 
@@ -59,8 +60,9 @@ public class McpTest {
                     @Override public void loadCoverAsync(java.util.UUID id, String url) { }
                 }, java.time.Clock.systemDefaultZone());
         McpController mcpController = new McpController(repository, shelfRepository, seriesService, seriesBookService,
-                new BookService(repository, null), new com.bookshelf.domain.service.ShelfService(shelfRepository));
-        GoalController goalController = new GoalController(new InMemoryGoalRepository(), repository);
+                new BookService(repository, null), new com.bookshelf.domain.service.ShelfService(shelfRepository),
+                new com.bookshelf.domain.service.GoalService(goalRepository, repository, java.time.Clock.systemDefaultZone()));
+        GoalController goalController = new GoalController(goalRepository, repository);
         JwtUtil jwtUtil = new JwtUtil("test-secret");
         InMemoryUserRepository userRepository = new InMemoryUserRepository();
         AuthController authController = new AuthController(userRepository, jwtUtil, new Pbkdf2PasswordHasher());
@@ -105,6 +107,7 @@ public class McpTest {
     void cleanRepository() {
         repository.clear();
         shelfRepository.clear();
+        goalRepository.clear();
     }
 
     // --- Helper methods ---
@@ -206,7 +209,7 @@ public class McpTest {
 
         JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonArray tools = json.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(17, tools.size());
+        assertEquals(19, tools.size());
 
         // Verify all tool names are present
         var toolNames = new java.util.HashSet<String>();
@@ -843,5 +846,58 @@ public class McpTest {
         String both = callText("remove_from_shelf", "{\"shelf\":\"Space\",\"title\":\"Swarm\"}");
         assertTrue(both.startsWith("Nothing changed"), both);
         assertEquals(2, onlyShelf().getBookCount());
+    }
+
+    // --- list_goals / set_goal ---
+
+    private static final int THIS_YEAR = java.time.LocalDate.now().getYear();
+
+    private int target(int year) {
+        return goalRepository.findByYear(year).orElseThrow().getTarget();
+    }
+
+    @Test
+    void y01_setGoalCreatesThenChangesTheTarget() throws Exception {
+        String text = callText("set_goal", "{\"target\":24}");
+        assertTrue(text.startsWith("Goal set:") && text.contains(THIS_YEAR + ": 0 of 24 books"), text);
+        text = callText("set_goal", "{\"year\":" + THIS_YEAR + ",\"target\":30}");
+        assertTrue(text.startsWith("Goal changed from 24 books:") && text.contains("0 of 30 books"), text);
+        callText("set_goal", "{\"year\":" + (THIS_YEAR + 1) + ",\"target\":\"12\"}");
+        assertEquals(30, target(THIS_YEAR));
+        assertEquals(12, target(THIS_YEAR + 1));
+    }
+
+    @Test
+    void y02_setGoalErrorsChangeNothing() throws Exception {
+        callText("set_goal", "{\"target\":24}");
+        assertTrue(callText("set_goal", "{}").contains("target is required"));
+        assertTrue(callText("set_goal", "{\"target\":null}").contains("target is required"));
+        assertTrue(callText("set_goal", "{\"target\":0}").contains("target must be at least 1"));
+        for (String bad : new String[] {"2.5", "\"many\"", "3000000000"}) {
+            assertTrue(callText("set_goal", "{\"target\":" + bad + "}").contains("target must be a whole number"));
+        }
+        assertTrue(callText("set_goal", "{\"year\":1999,\"target\":5}").contains("year must be between 2000 and 2100"));
+        assertTrue(callText("set_goal", "{\"year\":2101,\"target\":5}").contains("year must be between 2000 and 2100"));
+        assertTrue(callText("set_goal", "{\"goal\":5,\"target\":5}").contains("Unknown argument: goal"));
+        assertEquals(24, target(THIS_YEAR));
+        assertEquals(1, goalRepository.findAll().size());
+    }
+
+    @Test
+    void y03_listGoalsShowsProgress() throws Exception {
+        assertEquals("No reading goals.", callText("list_goals", "{}"));
+        callText("add_book", "{\"title\":\"A\",\"author\":\"X\",\"read_status\":\"FINISHED\"}");
+        callText("add_book", "{\"title\":\"B\",\"author\":\"X\",\"read_status\":\"FINISHED\",\"finished_at\":\"" + (THIS_YEAR - 1) + "-05-01\"}");
+        callText("add_book", "{\"title\":\"C\",\"author\":\"X\",\"read_status\":\"READING\"}");
+        callText("set_goal", "{\"year\":" + (THIS_YEAR - 2) + ",\"target\":3}");
+        callText("set_goal", "{\"year\":" + (THIS_YEAR - 1) + ",\"target\":1}");
+        callText("set_goal", "{\"year\":" + THIS_YEAR + ",\"target\":1}");
+        callText("set_goal", "{\"year\":" + (THIS_YEAR + 1) + ",\"target\":10}");
+        String text = callText("list_goals", "{}");
+        assertTrue(text.contains((THIS_YEAR - 2) + ": 0 of 3 books (0%), 3 short"), text);
+        assertTrue(text.contains((THIS_YEAR - 1) + ": 1 of 1 books (100%), reached"), text);
+        assertTrue(text.contains(THIS_YEAR + ": 1 of 1 books (100%), reached"), text);
+        assertTrue(text.contains((THIS_YEAR + 1) + ": 0 of 10 books (0%), not started yet"), text);
+        assertTrue(callText("list_goals", "{\"yaer\":2026}").contains("Unknown argument: yaer"));
     }
 }

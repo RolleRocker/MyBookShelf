@@ -4,6 +4,7 @@ import com.bookshelf.domain.port.out.BookRepository;
 import com.bookshelf.domain.port.out.ShelfRepository;
 import com.bookshelf.domain.service.SeriesBookService;
 import com.bookshelf.domain.service.BookService;
+import com.bookshelf.domain.service.GoalService;
 import com.bookshelf.domain.service.SeriesService;
 import com.bookshelf.domain.service.ShelfService;
 import com.bookshelf.framework.http.HttpRequest;
@@ -27,6 +28,7 @@ public class McpController {
     private final McpToolHandler toolHandler;
     private final McpBookTools bookTools;
     private final McpShelfTools shelfTools;
+    private final McpGoalTools goalTools;
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository) {
         this(bookRepository, shelfRepository, null);
@@ -39,19 +41,21 @@ public class McpController {
 
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService, SeriesBookService seriesBookService) {
-        this(bookRepository, shelfRepository, seriesService, seriesBookService, null, null);
+        this(bookRepository, shelfRepository, seriesService, seriesBookService, null, null, null);
     }
 
     /**
      * @param bookService null leaves add_book and update_book unavailable
      * @param shelfService null leaves the tools that change shelves unavailable
+     * @param goalService null leaves the goal tools unavailable
      */
     public McpController(BookRepository bookRepository, ShelfRepository shelfRepository,
                          SeriesService seriesService, SeriesBookService seriesBookService,
-                         BookService bookService, ShelfService shelfService) {
+                         BookService bookService, ShelfService shelfService, GoalService goalService) {
         this.toolHandler = new McpToolHandler(bookRepository, shelfRepository, seriesService, seriesBookService);
         this.bookTools = new McpBookTools(bookRepository, bookService);
         this.shelfTools = new McpShelfTools(shelfRepository, shelfService, bookTools);
+        this.goalTools = new McpGoalTools(goalService);
     }
 
     public HttpResponse handleMcp(HttpRequest request) {
@@ -141,6 +145,8 @@ public class McpController {
                 case "save_shelf" -> shelfTools.saveShelf(args);
                 case "add_to_shelf" -> shelfTools.addToShelf(args);
                 case "remove_from_shelf" -> shelfTools.removeFromShelf(args);
+                case "list_goals" -> goalTools.listGoals(args);
+                case "set_goal" -> goalTools.setGoal(args);
                 case "get_bookshelf_stats" -> toolHandler.getBookshelfStats(args);
                 case "list_series" -> toolHandler.listSeries(args);
                 case "update_series" -> toolHandler.updateSeries(args);

@@ -417,6 +417,12 @@ public class McpToolHandler {
         tools.add(toolDef("remove_from_shelf",
                 "Take one book off a shelf. The book itself stays in the library",
                 McpShelfTools.shelfAndBookSchema()));
+        tools.add(toolDef("list_goals",
+                "List the yearly reading goals with books finished and whether you are on pace",
+                emptySchema()));
+        tools.add(toolDef("set_goal",
+                "Set how many books to finish in a year. Replaces the target if the year already has a goal",
+                McpGoalTools.setGoalSchema()));
         tools.add(toolDef("get_bookshelf_stats",
                 "Get summary statistics: counts by read status and average rating",
                 emptySchema()));
