@@ -181,8 +181,53 @@ untrusted.
 - `scripts/audible_sync.py` stays as a fallback until phase 1 has been used a few times, then
   it is removed (its logic lives on in `AudibleSyncService`).
 
+## Second button: Audible Plus check (idea, not designed yet)
+
+*Added 2026-12-28. The user is still thinking about the questions below. Nothing here is
+decided or approved, except what is listed under "What the user asked for".*
+
+### What the user asked for
+
+- A second sync button that checks which `Audible Plus` titles are still accessible and
+  automatically removes the ones that are not.
+- Why: titles that can no longer be played would become noise in the library.
+
+This would change the rule under "Builder's calls" that books that left Plus are only reported,
+never deleted. That rule stands until the questions here are answered.
+
+### What we know (live data, 2026-12-28)
+
+- 248 books have the `Audible Plus` tag: 148 want to read, 76 reading, 24 finished. None has a
+  rating or a review.
+- The tag really means "no purchase found", so a gift, for example, may carry it by mistake.
+- Books are matched by title today, which is too uncertain for deleting. `Book.asin` has to be
+  in place first.
+- The whole library is about 19 pages, so a check fits in the full-sync budget of 25 requests.
+
+### Questions for the user
+
+1. What should happen to a title that is no longer accessible when you have **started it (76) or
+   finished it (24)**? Deleting it also takes it out of the reading history and statistics.
+   Is a finished book noise too, or only the unread ones?
+2. Does it have to be **deleted**, or is it enough that it no longer shows in the library?
+   Hiding or marking can be undone if the title comes back to Plus; deleting can't.
+3. Should it happen **entirely without asking**, or after one look at a list of what will go?
+   The normal sync shows a preview before it writes anything.
+
+### To find out before building
+
+- Does Audible drop inaccessible titles from the library list, or keep them with a marking?
+  The whole check depends on this. It needs one look at a library page in the user's browser.
+
+### Proposed safety rule (not confirmed by the user)
+
+- Remove nothing unless the whole check succeeded. A sign-in page, a layout that can't be read
+  or a half-read list must never make books look gone.
+
 ## Open questions
 
+- The numbers don't add up: a full sync stops after 25 requests (feather rule 5), but the first
+  one is estimated at about 30. Raise the budget or split the first sync.
 - Library sort parameter for newest purchase first (see above). Does the library page show a
   purchase date per row? If so, purchase history might only be needed for the first full sync.
 - Does audible.com's own CSP block bookmarklets in current Chrome? (Bookmarklets are usually
