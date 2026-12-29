@@ -32,7 +32,7 @@ Enforced by `ArchitectureTest` (scans imports and inline fully-qualified names).
 - `Book.format` (`AUDIOBOOK`/`EBOOK`/`PRINT`, or null), `series` (max 200, trimmed, blank→null), `seriesNumber` (0–9999, decimals allowed, e.g. 2.5)
 - `Book.purchasedAt` (YYYY-MM-DD, not in the future, null = unknown/not bought). Filled from Audible purchase history; `GET /books?sort=purchased,desc` keeps undated books last; `/suggestions` groups carry `lastPurchasedAt`
 - Audible imports use subject-tag conventions: `Narrator: <name>`, and `Audible Plus` for titles included with the membership but not bought (no `purchasedAt`). Cards with the `Audible Plus` tag get the violet `plus-title` style. Keep UI text and data in English
-- Audible sync: `python -I scripts/audible_sync.py --export <json> --purchases <txt> [--apply]` (uses the REST API without login, so the server must be in dev mode; dry run by default, idempotent; also fills shelves named after a series with that series' books, in series order). The docstring says how to produce both inputs in the browser
+- Audible sync: `scripts/audible_sync.py` (usage and inputs in its docstring); the server must be in dev mode
 - `Book.coverData` and `updatedAt` are `transient` — not serialized to JSON
 - List queries (`findAll`, `findBy*`, except `findById`) leave `cover_data` out (`JdbcBookRepository.LIST_COLUMNS`) and set `Book.hasCover()`; read the bytes with `BookRepository.findCover`
 - `BookRepository.update(id, book, fields)` writes only the named fields (property names; `coverData` = the cover) and returns the stored row, so a PUT never overwrites a concurrent edit or enrichment with stale values. Pass exactly the fields you changed
@@ -54,10 +54,9 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 - **Cover images** — stored as BYTEA in DB, not filesystem. Open Library returns 1x1 pixel placeholder for missing covers; detected via size < 1KB. `coverUrl` on POST is downloaded by enrichment; a changed `coverUrl` on PUT is downloaded by `BookEnricher.replaceCoverAsync` and replaces the cover only if the download works (allowlisted hosts only; a failure keeps the old cover)
 - **Sorting/pagination** — in-memory in `BookController` (no SQL ORDER BY/LIMIT). Pagination uses in-memory slicing since sorting/post-filtering already happens in Java
 - **Authentication** — deny by default: a new GET route is protected unless added to `App.createAuthMiddleware`. JWT, cookie sessions, CSRF, rate limiting and Google OAuth details: `.claude/rules/auth.md`
-- **Series overview** — `series` table (hand-entered latestReleased/upcoming/notes/checkedAt, keyed by `LOWER(TRIM(name))`); `SeriesService` computes the overview from books + that row. REST `GET /series[?status=active]`, `GET/PUT /series?name=` (name is a query param: the router doesn't decode path segments). MCP `list_series`/`update_series`
-- **Purchase suggestions** — `series_book` table holds hand-entered known books per series (number, title, releaseDate/releaseNote, url, coverUrl + cover BYTEA); they are NOT `Book`s and never show in `/books`, stats or CSV. A known book is "owned" when the library has a book of that series with the same `seriesNumber`; suggestions are the unowned ones of series you have books in, `upcoming` = future releaseDate (or note without date). Routes: `GET /suggestions[?status=out|upcoming][&series=]`, `GET|PUT /series/books?name=`, `DELETE /series-books/{id}`, public `GET /series-books/{id}/cover`. Cover download only via `BookMetadataFetcher.fetchCoverByUrl` (SSRF allowlist)
+- **Series & purchase suggestions** — known series books (`series_book` table) are NOT `Book`s and never show in `/books`, stats or CSV. Cover download only via `BookMetadataFetcher.fetchCoverByUrl` (SSRF allowlist). Details: `.claude/rules/series.md`
 - **CSV** — export/import carry `format,series,seriesNumber,purchasedAt` as the last four columns; older CSVs without them still import
-- **Input validation** — string field length limits enforced (title/author/publisher 500, genre 100, publishDate 50, review 5000, coverUrl 2048, shelf description 2000, shelf notes 5000, series 200, seriesNumber 0–9999). Subjects: max 50, each max 200 chars. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
+- **Input validation** — length limits are the constants in `domain/service`. Whitespace-only title/author/shelf-name rejected via `isBlank()`. CSV export defends against formula injection (`=`, `@` prefixed with `'`)
 - **HTTP hardening & error responses** — see `.claude/rules/http.md` (all errors are JSON `{"error":"message"}`)
 - **DB schema** — Migrations use `IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` (safe to re-run). DB uses `snake_case`, Java uses `camelCase`
 
@@ -67,15 +66,7 @@ Filter priority: `search` > `genre`/`subject` > base query. `readStatus`, `forma
 
 ## Environment Variables
 
-| Variable    | Default     | Description        |
-|-------------|-------------|--------------------|
-| `GOOGLE_BOOKS_API_KEY` | *(none)* | Optional — raises Google Books API quota |
-| `JWT_SECRET` | *(random)* | HMAC-SHA256 secret for JWT. Random if unset (tokens won't survive restarts) |
-| `GOOGLE_CLIENT_ID` | *(none)* | Enables "Sign in with Google" if set |
-| `MCP_API_KEY` | *(none)* | Static bearer key for `POST /mcp` only. Unset = JWT required |
-| `AUTH_DISABLED` | `false` | `true` = dev mode, no auth at all (HttpServer gets null AuthMiddleware + `LocalOnlyGuard`: loopback Host only, Origin must match). Binds 127.0.0.1 unless `BIND_ADDRESS` set |
-| `BIND_ADDRESS` | *(all)* | Listen interface. Resolved by `App.resolveBindAddress` |
-| `REGISTRATION_ENABLED` | `false` | `true` = open sign-up. `false` = only the first account (password or Google) can be created |
+Full table in `README.md`. `AUTH_DISABLED=true` = dev mode, no auth at all (HttpServer gets null AuthMiddleware + `LocalOnlyGuard`: loopback Host only, Origin must match); binds 127.0.0.1 unless `BIND_ADDRESS` is set.
 
 ## Testing
 
